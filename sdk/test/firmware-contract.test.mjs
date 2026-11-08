@@ -55,6 +55,7 @@ import {
   REL_COLS,
   REL_ROWS,
   TICK_FALLBACK_MS,
+  panelset,
   readoutset,
 } from "../lib/index.mjs";
 import { imuField, magField, resolveSpan } from "../lib/flowmath.mjs";
@@ -121,6 +122,9 @@ describe("cost model contract", { skip }, () => {
   test("the hard limits match", () => {
     assert.equal(constant(flowH, "kMaxNodes"), MAX_NODES);
     assert.equal(constant(flowH, "kMaxPackageBytes"), MAX_PACKAGE_BYTES);
+    // The registry reads the whole file before it knows the kind, so its
+    // limit is the one a readout or panel meets first.
+    assert.equal(constant(source("AppRegistry.h"), "kMaxPackageBytes"), MAX_PACKAGE_BYTES);
     // A window the library accepts but the device cannot allocate would be
     // rejected only after upload, as invalid_window.
     assert.equal(constant(flowH, "kMaxWindow"), MAX_WINDOW);
@@ -361,22 +365,24 @@ int main() {
 
 describe("package contract", { skip }, () => {
   test("the firmware accepts every kind this library emits", () => {
-    const packageCpp = source("AppPackage.cpp");
+    const packageCpp = source("AppPackage.cpp") + source("AppPackage.h");
     for (const id of appsWith("app.nha")) {
       const { kind } = JSON.parse(readFileSync(join(APPS, id, "app.nha"), "utf8"));
-      assert.ok(["flow", "readout"].includes(kind), id);
+      assert.ok(["flow", "readout", "panel"].includes(kind), id);
       // A kind the device does not know is refused as unsupported_kind AFTER
       // upload, which is a confusing place to find out.
       assert.ok(packageCpp.includes(`"${kind}"`), kind);
     }
   });
 
-  test("the firmware never dispatches a readout", () => {
+  test("the firmware never dispatches a readout or a panel", () => {
+    // Both hold a registry entry so that what a device has travels with the
+    // device -- but neither has anything to run.
+    const header = source("AppPackage.h");
+    const isView = body(header, "inline bool appPackageIsView");
+    assert.ok(isView.includes("kAppPackageReadout") && isView.includes("kAppPackagePanel"));
     const registry = source("AppRegistry.cpp");
-    // A readout holds a registry entry so that what a device has travels with
-    // the device -- but it has nothing to run.
-    assert.ok(registry.includes("not_activatable:readout"));
-    assert.ok(registry.includes("kAppPackageReadout"));
+    assert.match(registry, /if \(appPackageIsView\(entry\.manifest\.kind\)\) \{[\s\S]*?"not_activatable:"/);
   });
 
   test("the install-time dry run uses the declared budget or the default", () => {
@@ -422,6 +428,13 @@ describe("v1.6.0 contract", { skip }, () => {
     // Firmware v1.15.0+: one row per command in ControlCommandTable.cpp.
     const table = source("ControlCommandTable.cpp");
     for (const command of readoutset.ALLOWED_SOURCES) {
+      assert.ok(table.includes(`{"${command}", &ControlServer::`), command);
+    }
+  });
+
+  test("every command a panel permission unlocks exists on the device", () => {
+    const table = source("ControlCommandTable.cpp");
+    for (const command of panelset.ACTION_COMMANDS) {
       assert.ok(table.includes(`{"${command}", &ControlServer::`), command);
     }
   });

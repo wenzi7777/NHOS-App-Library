@@ -29,6 +29,8 @@
         "license": {"type": "string"},
         "category": {"type": "string"},
         "capabilities": {"type": "array", "items": {"type": "string"}},
+        "kind": {"enum": ["flow", "readout", "panel"]},
+        "permissions": {"type": "array", "items": {"enum": ["task_control", "service_control", "app_control"]}, "description": "panel only: what it may send, shown to the operator before install."},
         "min_os": {"type": "string"},
         "nodes": {"type": "integer"},
         "estimated_us": {"type": "integer"},

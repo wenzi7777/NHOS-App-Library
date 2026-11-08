@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "product": "NHOS App Library",
-  "generated_at": "2026-10-28T12:32:26Z",
+  "generated_at": "2026-11-08T15:51:34Z",
   "cell_count": 225,
   "apps": [
     {
@@ -218,22 +218,27 @@
         "ja": "デバイスのスケジューラ・サービス・アプリの稼働状況をリアルタイムに表示します。",
         "zh-CN": "实时显示设备的调度器、服务与应用运行状况。"
       },
-      "version": "1.0.0",
+      "version": "2.0.0",
       "author": "wenzi7777",
       "license": "MPL-2.0",
       "category": "diagnostics",
       "capabilities": [],
-      "kind": "readout",
-      "min_os": "v1.2.0",
+      "kind": "panel",
+      "min_os": "v1.19.0",
       "nodes": 0,
       "estimated_us": 0,
       "memory_bytes": 0,
       "device_path": "apps/sysmon.nha",
       "package": {
-        "url": "https://raw.githubusercontent.com/wenzi7777/NHOS-App-Library/main/dist/sysmon/sysmon-1.0.0.nha",
-        "sha256": "f8e046979fb5254897097e153db0fcf3cf9eb5bc9018de82b0d354c5cc04e98f",
-        "size": 3237
+        "url": "https://raw.githubusercontent.com/wenzi7777/NHOS-App-Library/main/dist/sysmon/sysmon-2.0.0.nha",
+        "sha256": "a4353388a4ef99b53cab5643caab25206f79f20f68168fcf93a697a925c7aac3",
+        "size": 5366
       },
+      "permissions": [
+        "task_control",
+        "service_control",
+        "app_control"
+      ],
       "icon_url": "https://raw.githubusercontent.com/wenzi7777/NHOS-App-Library/main/apps/sysmon/icon.svg"
     },
     {

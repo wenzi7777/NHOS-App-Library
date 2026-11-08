@@ -10,6 +10,11 @@ evaluates once per frame. It is deliberately not a scripting language — see
 You write `.nhs`; the compiler produces the `.nha` package. Nobody hand-writes
 the node array.
 
+Two other kinds are written as JSON instead: a **readout** polls read-only
+device commands and draws widgets, and a **panel** is a readout that may also
+act within permissions its manifest declares (end or start tasks, services
+and apps for this boot). See [docs/panels.md](docs/panels.md).
+
 ## Layout
 
 ```
@@ -17,6 +22,7 @@ index.json              the catalog the Desktop app fetches (generated, checked 
 schema/                 JSON Schema for packages, the catalog and library metadata
 apps/<id>/
   app.nhs               THE SOURCE -- this is what a PR reviews
+                        (readout.json / panel.json instead, for those kinds)
   app.nha               compiled package (generated)
   meta.json             catalog-only extras (trilingual name/summary, license)
   icon.svg              96x96, must work on light and dark
@@ -93,6 +99,10 @@ percent, sweeps over a region, the IMU, the magnetometer, the battery and the
 link (`imu`, `mag`, `battery`, `linked`), background running and persisted
 counters -- see [the authoring guide](docs/authoring.md#time-without-windows).
 It also added the `sensor_sample` command and the `chart` widget for readouts.
+
+**v1.19.0** added the `panel` kind (see [docs/panels.md](docs/panels.md)),
+the `sysmon` and `thread_list` commands and the runtime-only task, service and
+app stop/start commands panels may send.
 
 ## Integrity
 

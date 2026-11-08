@@ -26,6 +26,11 @@ export function loadPackage(id) {
   return JSON.parse(readFileSync(join(APPS, id, "app.nha"), "utf8"));
 }
 
+/** The v1 sysmon readout, kept as a fixture since sysmon became a panel. */
+export function loadReadoutFixture() {
+  return JSON.parse(readFileSync(join(ROOT, "sdk", "test", "fixtures", "readout-sysmon-v1.json"), "utf8"));
+}
+
 /** App directories containing `name`. */
 export function appsWith(name) {
   return readdirSync(APPS, { withFileTypes: true })

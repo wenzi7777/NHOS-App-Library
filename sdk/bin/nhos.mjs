@@ -287,14 +287,27 @@ function localised(value, fallback) {
   return Object.fromEntries(LOCALES.map((locale) => [locale, text]));
 }
 
+/** The JSON-source files an app directory may hold instead of an app.nhs. */
+const JSON_SOURCES = ["readout.json", "panel.json"];
+
+/**
+ * The readout.json or panel.json an app is written as, or null for a flow.
+ * @param {string} appDir
+ */
+function jsonSourceOf(appDir) {
+  const found = JSON_SOURCES.map((name) => join(appDir, name)).filter((path) => existsSync(path));
+  if (found.length > 1) throw new Error(`${appDir}: holds both readout.json and panel.json; keep one`);
+  return found[0] ?? null;
+}
+
 /** @param {string} appDir */
 function buildEntry(appDir) {
-  const readoutPath = join(appDir, "readout.json");
-  // A readout has no graph to compile: the JSON IS the source, and it is what
-  // a reviewer reads. Otherwise the .nhs is the artifact under review and
-  // app.nha is derived from it, never hand-edited.
-  const doc = existsSync(readoutPath)
-    ? JSON.parse(readFileSync(readoutPath, "utf8"))
+  const jsonSource = jsonSourceOf(appDir);
+  // A readout or panel has no graph to compile: the JSON IS the source, and
+  // it is what a reviewer reads. Otherwise the .nhs is the artifact under
+  // review and app.nha is derived from it, never hand-edited.
+  const doc = jsonSource
+    ? JSON.parse(readFileSync(jsonSource, "utf8"))
     : compileFile(join(appDir, "app.nhs")).pkg;
   const raw = canonicalBytes(doc);
   const report = validatePackage(doc, raw);
@@ -344,6 +357,8 @@ function buildEntry(appDir) {
       size: raw.length,
     },
   };
+  // What a panel may do is shown to the operator before it is installed.
+  if (report.kind === "panel") entry.permissions = report.permissions ?? [];
   if (existsSync(join(appDir, "icon.svg"))) entry.icon_url = `${RAW_BASE}/apps/${appId}/icon.svg`;
   if (Object.keys(readmeUrls).length) entry.readme_url = readmeUrls;
   if (meta.homepage) entry.homepage = meta.homepage;
@@ -368,7 +383,7 @@ function cmdBuildIndex(argv) {
   const appDirs = readdirSync(APPS, { withFileTypes: true })
     .filter((entry) => entry.isDirectory())
     .map((entry) => join(APPS, entry.name))
-    .filter((dir) => existsSync(join(dir, "app.nhs")) || existsSync(join(dir, "readout.json")))
+    .filter((dir) => existsSync(join(dir, "app.nhs")) || JSON_SOURCES.some((name) => existsSync(join(dir, name))))
     .filter(isListed)
     .sort();
   const entries = appDirs.map(buildEntry);
@@ -397,7 +412,7 @@ function cmdBuildIndex(argv) {
     const pkg = /** @type {{size: number}} */ (entry.package);
     const shape = entry.kind === "flow"
       ? `${String(entry.nodes).padStart(2)} nodes  ~${String(entry.estimated_us).padStart(4)}us`
-      : "     readout     ";
+      : `     ${String(entry.kind).padEnd(12)}`;
     console.log(`  ${String(entry.id).padEnd(12)} v${String(entry.version).padEnd(8)} ${shape}  ${String(pkg.size).padStart(5)}B  ${entry.min_os}`);
   }
 

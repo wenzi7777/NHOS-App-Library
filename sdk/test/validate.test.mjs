@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 
 import {
+  MAX_PACKAGE_BYTES,
   FEATURE_FIELDS,
   MAX_NODES,
   PackageError,
@@ -215,7 +216,7 @@ describe("device-side refusals caught locally", () => {
 describe("size", () => {
   test("oversized packages are refused", () => {
     const doc = clone(GOOD);
-    doc.manifest.summary = "x".repeat(5000);
+    doc.manifest.summary = "x".repeat(MAX_PACKAGE_BYTES + 1);
     assert.throws(() => validatePackage(doc, canonicalBytes(doc)), (error) => error instanceof PackageError && error.code.startsWith("package_too_large"));
   });
 });

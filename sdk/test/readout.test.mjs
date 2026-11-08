@@ -10,9 +10,12 @@ import { join } from "node:path";
 import { describe, test } from "node:test";
 
 import { PackageError, analyzeReadout, canonicalBytes, readoutset, validatePackage } from "../lib/index.mjs";
-import { APPS, ROOT, clone, loadPackage } from "./helpers.mjs";
+import { ROOT, clone, loadPackage } from "./helpers.mjs";
 
-const SOURCE = readFileSync(join(APPS, "sysmon", "readout.json"), "utf8");
+// sysmon shipped as this readout until v2.0.0 made it a panel. It stays as a
+// fixture: kind "readout" is still accepted and drawn, and this is the
+// largest real one.
+const SOURCE = readFileSync(join(ROOT, "sdk", "test", "fixtures", "readout-sysmon-v1.json"), "utf8");
 const GOOD = JSON.parse(SOURCE);
 
 /** @param {Record<string, unknown>} changes */
@@ -34,8 +37,8 @@ function assertRejects(doc, prefix) {
   });
 }
 
-describe("sysmon", () => {
-  test("the shipped readout validates", () => {
+describe("sysmon v1 (readout)", () => {
+  test("the readout validates", () => {
     const report = validatePackage(clone(GOOD), canonicalBytes(GOOD));
     assert.equal(report.kind, "readout");
     assert.equal(report.nodes, 0);
@@ -44,7 +47,8 @@ describe("sysmon", () => {
 
   test("it fits the device package limit", () => {
     // It is stored on the device like any other package, so it is bound by
-    // the same 4096-byte parse buffer.
+    // the same parse buffer -- and a readout has to install on firmware
+    // older than v1.19.0, whose limit was 4096 bytes.
     assert.ok(canonicalBytes(GOOD).length <= 4096);
   });
 
@@ -83,6 +87,23 @@ describe("read-only", () => {
     const doc = clone(GOOD);
     doc.nodes = [{ op: "total" }];
     assertRejects(doc, "readout_must_not_declare_nodes");
+  });
+
+  test("a readout may not declare actions or permissions", () => {
+    // Acting is what a panel is for; a readout that grew actions would be
+    // drawn by a renderer that never asks the operator about them.
+    assertRejects(mutate({ actions: [] }), "readout_must_not_declare_actions");
+    const doc = clone(GOOD);
+    doc.readout.sections[1].row_actions = ["x"];
+    assertRejects(doc, "readout_must_not_declare_actions");
+    const withPermissions = clone(GOOD);
+    withPermissions.manifest.permissions = ["task_control"];
+    assertRejects(withPermissions, "permissions_only_for_panel");
+  });
+
+  test("a readout may not use the panel-only widgets", () => {
+    assertRejects(mutate({ sections: [{ kind: "tabs", title: "X", tabs: [] }] }), "unknown_section_kind:tabs");
+    assertRejects(mutate({ sections: [{ kind: "run", title: "X", candidates: [] }] }), "unknown_section_kind:run");
   });
 
   test("a flow may not carry a readout", () => {
@@ -135,7 +156,7 @@ describe("catalog", () => {
   test("the index records the kind", () => {
     const index = JSON.parse(readFileSync(join(ROOT, "index.json"), "utf8"));
     const kinds = Object.fromEntries(index.apps.map((/** @type {{id: string, kind: string}} */ e) => [e.id, e.kind]));
-    assert.equal(kinds.sysmon, "readout");
+    assert.equal(kinds.sysmon, "panel");
     assert.equal(kinds.taps, "flow");
   });
 });
