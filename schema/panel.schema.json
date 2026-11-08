@@ -433,7 +433,7 @@
               }
             }
           ],
-          "description": "Enabled only when every condition holds for the row."
+          "description": "Enabled only when every condition holds for the row (AND; none declared: enabled). A missing or null field satisfies no condition, ne included. Values compare as text."
         },
         "hidden_when": {
           "oneOf": [
@@ -449,7 +449,7 @@
               }
             }
           ],
-          "description": "Hidden when any condition holds for the row."
+          "description": "Hidden when any condition holds for the row (OR; none declared: shown). Hidden wins over enabled. A missing or null field satisfies no condition."
         },
         "confirm": {
           "type": "object",

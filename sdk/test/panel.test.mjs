@@ -341,3 +341,30 @@ describe("shape", () => {
     assert.equal(analysis.diagnostics[0].line, line);
   });
 });
+
+describe("conditions", () => {
+  test("when is AND, hidden_when is OR, a missing field matches nothing", () => {
+    for (const [what, when, hiddenWhen, row, enabled, hidden] of panelset.CONDITION_CASES) {
+      assert.equal(panelset.actionEnabled(when, row), enabled, `${what}: enabled`);
+      assert.equal(panelset.actionHidden(hiddenWhen, row), hidden, `${what}: hidden`);
+    }
+  });
+
+  test("every condition the validator accepts is one the rule can evaluate", () => {
+    const panel = clone(GOOD);
+    for (const action of panel.panel.actions) {
+      for (const key of ["when", "hidden_when"]) {
+        const list = action[key] === undefined ? [] : [action[key]].flat();
+        for (const condition of list) {
+          assert.equal(["eq", "ne"].filter((op) => op in condition).length, 1, `${action.id}.${key}`);
+        }
+      }
+    }
+  });
+
+  test("the validator refuses an operator the rule does not know", () => {
+    const panel = clone(GOOD);
+    panel.panel.actions[0].when = { field: "state", in: ["running"] };
+    assert.throws(() => validatePackage(panel), PackageError);
+  });
+});

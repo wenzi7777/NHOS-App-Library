@@ -117,12 +117,50 @@ draws it red).
 - `input`: one value asked for before sending — `field`, `kind` (`number` |
   `text`), `label`, `min`/`max`/`step` (number), `max_length` (text, ≤ 64),
   `default` (a constant or `$row.<field>`).
-- `when`: the action is **enabled** only when **every** condition holds.
-  `hidden_when`: the action is **hidden** when **any** condition holds. Each
-  is one condition or a list of up to 4, and a condition is
-  `{"field": f, "eq": constant}` or `{"field": f, "ne": constant}`.
+- `when` / `hidden_when`: see [Conditions](#conditions).
 - `confirm`: `title`, `message` (`{field}` is replaced with the row's value,
   as text), `destructive`. Without a message the Desktop asks generically.
+
+### Conditions
+
+`when` decides whether an action can be used on a row, `hidden_when` whether
+it is offered at all. Each is one condition or a list of up to 4.
+
+| | Combines | None declared | Effect |
+|---|---|---|---|
+| `when` | **AND**: every condition must hold | enabled | greyed out in the ⋯ menu; not offered by Run |
+| `hidden_when` | **OR**: any one condition is enough | shown | left out of the menu and Run |
+
+The two are independent and hidden wins: an action can be enabled and hidden
+at once (a running task that is protected), and then it is not shown.
+
+A condition is `{"field": f, "eq": constant}` or `{"field": f, "ne":
+constant}` — exactly one operator; anything else (`in`, `gt`, a bare field)
+is refused at validation as `invalid_when` / `invalid_hidden_when`.
+
+- **Comparison is by value, as text.** `{"eq": 1}` matches `1` and `"1"`;
+  `{"eq": true}` matches `true` and `"true"`. The firmware's hand-built JSON
+  reports both forms.
+- **A missing or null field matches nothing, `ne` included.** Nothing
+  reported, nothing matched. So an action gated on a field an older firmware
+  does not report is disabled rather than guessed at, and a `hidden_when` on
+  such a field hides nothing.
+- `field` may be a dotted path into the row (see [Field paths](#field-paths)),
+  at most 6 steps; a deeper path counts as missing. Inherited object keys
+  (`constructor`, …) are never fields.
+
+```jsonc
+// Enabled only on a running, unprotected task; hidden on protected ones.
+"when": [{"field": "state", "eq": "running"}, {"field": "protected", "eq": false}],
+"hidden_when": {"field": "always_run", "eq": true}
+```
+
+This is the one definition: `panelset.actionEnabled`, `panelset.actionHidden`
+and `panelset.CONDITION_CASES` in the SDK. The Desktop's renderer is tested
+against every case, so a panel behaves the same wherever it is drawn.
+
+These are presentation only. The firmware enforces its own protection
+(`task_protected`, `service_protected`) whatever a panel shows.
 
 ### Sections
 
