@@ -10,7 +10,7 @@
 
 **必要環境:** New Horizons OS v1.6.0 と、IMU を搭載したボード。
 
-ソースは [`app.nhs`](app.nhs) で、`app.nha` はそこからコンパイルされます。
+ソースは [`app.ts`](app.ts) で、`app.nha` はそこからコンパイルされます。
 New Horizons Desktop の「アプリ」ページからインストールしてください。
 
 op リファレンスとコストモデルについては、[作成ガイド](../../docs/authoring.md)を参照してください。

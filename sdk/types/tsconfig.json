@@ -1,0 +1,13 @@
+{
+  "compilerOptions": {
+    "noLib": true,
+    "strict": true,
+    "noEmit": true,
+    "target": "es2020",
+    "module": "esnext",
+    "moduleDetection": "force",
+    "types": []
+  },
+  "files": ["nhos.d.ts"],
+  "include": ["../../apps/*/app.ts", "../examples/*.ts"]
+}

@@ -19,8 +19,11 @@ import { after, describe, test } from "node:test";
 import { compileSource } from "../lib/index.mjs";
 import { CAPABILITIES } from "../lib/opset.mjs";
 import { VM_EVENTS } from "../lib/vmset.mjs";
-import { RUN_DONE, RUN_SUSPENDED, VmMachine, VmImageError, lowerGraph, verifyImage } from "../lib/vm.mjs";
-import { APPS, FIRMWARE, appsWith, randomGraph, rng } from "./helpers.mjs";
+import { RUN_DONE, RUN_SUSPENDED, VmMachine, VmImageError, fromBase64, verifyImage } from "../lib/vm.mjs";
+import { APPS, FIRMWARE, HEADER, appsWith, randomProgram, rng } from "./helpers.mjs";
+
+/** @param {string} source */
+const imageOf = (source) => fromBase64(compileSource(source).package.vm);
 
 const present = existsSync(join(FIRMWARE, "VmCore.cpp"));
 const cxx = process.env.CXX ?? "c++";
@@ -45,6 +48,46 @@ struct Sink : VmHostSink {
   void vmLed(bool on, const uint8_t rgb[3], uint16_t s) override {
     printf("D %d %u %u %u %u\n", on ? 1 : 0, rgb[0], rgb[1], rgb[2], s);
   }
+  // v2.1.0 hooks: deterministic stand-ins, mirrored by EXT_STUBS below.
+  static void fmt(float v) { if (v != v) printf(" nan"); else printf(" %08x", bits(v)); }
+  float vmStoreGet(const char* k) override { printf("SG %s\n", k); return strlen(k) * 1.5f; }
+  void vmStoreSet(const char* k, float v) override { printf("SS %s", k); fmt(v); printf("\n"); }
+  bool vmStoreAppend(const char* f, uint32_t now, const float v[4]) override {
+    printf("SA %s %u", f, now);
+    for (int i = 0; i < 4; ++i) fmt(v[i]);
+    printf("\n");
+    return now % 2 == 0;
+  }
+  void vmStoreClear(const char* f) override { printf("SC %s\n", f); }
+  void vmPublish(const char* t, float v) override { printf("P %s", t); fmt(v); printf("\n"); }
+  float vmConfigGet(const char* k) override { printf("CG %s\n", k); return static_cast<float>(strlen(k)); }
+  bool vmConfigSet(const char* k, float v, uint32_t now) override {
+    printf("CS %s", k); fmt(v); printf(" %u\n", now);
+    return v > 1.0f;
+  }
+  void vmStream(bool on) override { printf("ST %d\n", on ? 1 : 0); }
+  bool vmI2cRead(uint8_t a, uint8_t r, uint8_t* out, uint8_t n) override {
+    printf("IR %u %u %u\n", a, r, n);
+    if (a % 3 == 0) return false;
+    for (uint8_t i = 0; i < n; ++i) out[i] = static_cast<uint8_t>((r + i * 7 + a) & 255);
+    return true;
+  }
+  bool vmI2cWrite(uint8_t a, const uint8_t* b, uint8_t n) override {
+    printf("IW %u", a);
+    for (uint8_t i = 0; i < n; ++i) printf(" %u", b[i]);
+    printf("\n");
+    return a % 2 == 0;
+  }
+  bool vmUartOpen(uint32_t baud) override { printf("UO %u\n", baud); return (baud / 1200) % 2 == 0; }
+  void vmUartClose() override { printf("UC\n"); }
+  int32_t vmUartWrite(const uint8_t* b, uint8_t n) override {
+    printf("UW");
+    for (uint8_t i = 0; i < n; ++i) printf(" %u", b[i]);
+    printf("\n");
+    return n;
+  }
+  int32_t vmUartAvailable() override { printf("UA\n"); return 3; }
+  int32_t vmUartRead() override { printf("UR\n"); return 65; }
 };
 
 static std::vector<float> readFloats(char*& p, int n) {
@@ -97,6 +140,18 @@ int main() {
       if (haveImu) ctx.imu = imu.data();
       if (haveMag) ctx.mag = mag.data();
       if (rows > 0) { ctx.values = values.data(); ctx.rows = rows; ctx.cols = cols; ctx.cells = rows * cols; }
+      // The message a message run carries: "-" for none.
+      while (*p == ' ') ++p;
+      char* topicAt = p;
+      while (*p != '\0' && *p != ' ' && *p != '\n') ++p;
+      char topic[64] = {0};
+      memcpy(topic, topicAt, static_cast<size_t>(p - topicAt) < sizeof(topic) - 1 ? p - topicAt : sizeof(topic) - 1);
+      float messageValue = readFloats(p, 1)[0];
+      if (strcmp(topic, "-") != 0) {
+        ctx.hasMessage = true;
+        ctx.messageTopic = vmHash(topic);
+        ctx.messageValue = messageValue;
+      }
       m.setBudget(load, grace);
       if (!m.suspended()) {
         if (!m.hasEntry(static_cast<VmEvent>(event))) { printf("R none\n"); fflush(stdout); continue; }
@@ -156,7 +211,7 @@ const hex = (/** @type {Uint8Array} */ bytes) => Buffer.from(bytes).toString("he
  * One scripted run.
  * @typedef {{event: number, pressed: boolean, nowMs: number, frameSeq: number, battery: number, linked: boolean,
  *   load: number, grace: number, fuel: number, imu: number[]|null, mag: number[]|null,
- *   frame: {rows: number, cols: number, values: number[]}|null}} Run
+ *   frame: {rows: number, cols: number, values: number[]}|null, message?: {topic: string, value: number}|null}} Run
  */
 
 /** @param {Run} r */
@@ -164,8 +219,47 @@ function runLine(r) {
   const parts = ["run", r.event, r.pressed ? 1 : 0, r.nowMs, r.frameSeq, f32bits(r.battery), r.linked ? 1 : 0,
     f32bits(r.load), r.grace, r.fuel,
     r.imu ? 1 : 0, ...(r.imu ?? []).map(f32bits), r.mag ? 1 : 0, ...(r.mag ?? []).map(f32bits),
-    r.frame ? r.frame.rows : 0, r.frame ? r.frame.cols : 0, ...(r.frame ? r.frame.values.map(f32bits) : [])];
+    r.frame ? r.frame.rows : 0, r.frame ? r.frame.cols : 0, ...(r.frame ? r.frame.values.map(f32bits) : []),
+    r.message ? r.message.topic : "-", f32bits(r.message ? r.message.value : 0)];
   return parts.join(" ");
+}
+
+/**
+ * The harness Sink's v2.1.0 hooks, line for line.
+ * @param {string[]} out
+ */
+function extStubs(out) {
+  const fmt = (/** @type {number} */ v) => (Number.isNaN(v) ? "nan" : f32bits(v));
+  return {
+    storeGet: (/** @type {string} */ k) => { out.push(`SG ${k}`); return k.length * 1.5; },
+    storeSet: (/** @type {string} */ k, /** @type {number} */ v) => { out.push(`SS ${k} ${fmt(v)}`); },
+    storeAppend: (/** @type {string} */ f, /** @type {number} */ now, /** @type {number[]} */ v) => {
+      out.push(`SA ${f} ${now} ${v.map(fmt).join(" ")}`);
+      return now % 2 === 0;
+    },
+    storeClear: (/** @type {string} */ f) => { out.push(`SC ${f}`); },
+    publish: (/** @type {string} */ t, /** @type {number} */ v) => { out.push(`P ${t} ${fmt(v)}`); },
+    configGet: (/** @type {string} */ k) => { out.push(`CG ${k}`); return k.length; },
+    configSet: (/** @type {string} */ k, /** @type {number} */ v, /** @type {number} */ now) => {
+      out.push(`CS ${k} ${fmt(v)} ${now}`);
+      return v > 1;
+    },
+    stream: (/** @type {boolean} */ on) => { out.push(`ST ${on ? 1 : 0}`); },
+    i2cRead: (/** @type {number} */ a, /** @type {number} */ r, /** @type {number} */ n) => {
+      out.push(`IR ${a} ${r} ${n}`);
+      if (a % 3 === 0) return null;
+      return Array.from({ length: n }, (_, i) => (r + i * 7 + a) & 255);
+    },
+    i2cWrite: (/** @type {number} */ a, /** @type {number[]} */ b) => {
+      out.push(`IW ${a}${b.map((x) => ` ${x}`).join("")}`);
+      return a % 2 === 0;
+    },
+    uartOpen: (/** @type {number} */ baud) => { out.push(`UO ${baud}`); return Math.floor(baud / 1200) % 2 === 0; },
+    uartClose: () => { out.push("UC"); },
+    uartWrite: (/** @type {number[]} */ b) => { out.push(`UW${b.map((x) => ` ${x}`).join("")}`); return b.length; },
+    uartAvailable: () => { out.push("UA"); return 3; },
+    uartRead: () => { out.push("UR"); return 65; },
+  };
 }
 
 /**
@@ -194,6 +288,7 @@ function expected(image, caps, cells, runs) {
     log: (/** @type {string} */ t, /** @type {number} */ v) => out.push(`L ${t} ${f32bits(v)}`),
     led: (/** @type {boolean} */ on, /** @type {readonly number[]} */ rgb, /** @type {number} */ s) =>
       out.push(`D ${on ? 1 : 0} ${rgb[0]} ${rgb[1]} ${rgb[2]} ${s}`),
+    ext: extStubs(out),
   };
   for (const r of runs) {
     machine.budgetLoad = Math.fround(r.load);
@@ -206,6 +301,7 @@ function expected(image, caps, cells, runs) {
       nowMs: r.nowMs, frameSeq: r.frameSeq, battery: Math.fround(r.battery), linked: r.linked,
       imu: r.imu ? Float32Array.from(r.imu) : null, mag: r.mag ? Float32Array.from(r.mag) : null,
       frame: r.frame ? { rows: r.frame.rows, cols: r.frame.cols, values: Float32Array.from(r.frame.values) } : null,
+      message: r.message ? { topic: r.message.topic, value: Math.fround(r.message.value) } : null,
     };
     const result = machine.run(ctx, host, r.fuel);
     const code = result === RUN_DONE ? 0 : result === RUN_SUSPENDED ? 1 : 2;
@@ -243,8 +339,10 @@ function script(random, count) {
         return Math.max(0, pressure * random() + (random() - 0.3) * 200);
       }),
     } : null;
+    const other = random();
     runs.push({
-      event: frame ? VM_EVENTS.frame : kind < 0.95 ? VM_EVENTS.idle_tick : VM_EVENTS.tick,
+      event: frame ? VM_EVENTS.frame : kind < 0.9 ? VM_EVENTS.idle_tick
+        : other < 0.4 ? VM_EVENTS.tick : other < 0.7 ? VM_EVENTS.button : other < 0.85 ? VM_EVENTS.start : VM_EVENTS.stop,
       pressed: random() < 0.05,
       nowMs: now,
       frameSeq: frame ? seq++ : seq,
@@ -292,9 +390,8 @@ function check(cases) {
 describe("firmware VM matches the library VM", { skip }, () => {
   test("every library app", () => {
     const cases = [];
-    for (const id of appsWith("app.nhs")) {
-      const pkg = compileSource(readFileSync(join(APPS, id, "app.nhs"), "utf8")).package;
-      const image = lowerGraph(pkg);
+    for (const id of appsWith("app.ts")) {
+      const image = imageOf(readFileSync(join(APPS, id, "app.ts"), "utf8"));
       for (let seed = 1; seed <= 6; seed += 1) {
         const random = rng(seed * 104729 + id.length);
         cases.push({ name: `${id} seed ${seed}`, image, caps: ALL_CAPS, cells: 225, runs: script(random, 300) });
@@ -303,21 +400,69 @@ describe("firmware VM matches the library VM", { skip }, () => {
     check(cases);
   });
 
-  test("300 random graphs", () => {
+  test("300 random programs", () => {
     const random = rng(7);
     const cases = [];
     for (let g = 0; g < 300; g += 1) {
-      const image = lowerGraph(randomGraph(random));
-      cases.push({ name: `graph ${g}`, image, caps: ALL_CAPS, cells: 196, runs: script(random, 150) });
+      const image = imageOf(randomProgram(random));
+      const fuel = random() < 0.3;
+      const runs = script(random, 150).map((r) => (fuel ? r : { ...r, fuel: 1e6 }));
+      cases.push({ name: `program ${g}`, image, caps: ALL_CAPS, cells: 196, runs });
     }
     check(cases);
   });
 
+  test("the v2.1.0 system calls and messages", () => {
+    const image = imageOf(`${HEADER}const buf = new Float32Array(8);
+let n = 0;
+let denied = 0x14;
+on("frame", () => {
+  const t = matrix.total();
+  store.set("total", t);
+  n = store.get("total") + store.get("k");
+  if (!store.append("log", t, n)) store.clear("log");
+  store.append("all", t, n, t / 2, n * 3);
+  app.publish("heel", t);
+  if (device.configSet("scan.target_fps", t % 120)) n += device.configGet("filter.alpha");
+  device.stream(t > 500);
+  n += i2c.read8(0x48, 1) + i2c.read16(0x49, 2) + i2c.write8(0x4a, 3, t % 256);
+  n += i2c.write8(denied, 0, 1) + i2c.read8(denied + 0x60, 0);
+  n += i2c.read(0x50, 0, buf, 4) + i2c.read(0x51, 9, buf, 3);
+  buf[0] = Math.floor(t % 256);
+  buf[1] = 300;
+  n += i2c.write(0x52, buf, 2);
+  buf[1] = 7;
+  n += i2c.write(0x52, buf, 2) + i2c.write(0x53, buf, 2);
+});
+on("tick", () => {
+  if (uart.open(115200)) {
+    uart.write(65);
+    uart.writeBytes(buf, 3);
+    n += uart.available() + uart.read();
+  }
+  if (uart.open(1000)) n += 1;
+  if (uart.open(2400)) n += 2;
+  uart.close();
+});
+on("message", "heel", (v) => {
+  n += v;
+  store.set("heel", v);
+});
+on("message", "toe", (v) => {
+  n -= v;
+});
+`);
+    const random = rng(21);
+    const runs = script(random, 400).map((r, i) => (i % 5 === 4
+      ? { ...r, event: VM_EVENTS.message, frame: null, message: { topic: ["heel", "toe", "ab"][i % 3], value: random() * 100 } }
+      : r));
+    check([{ name: "ext", image, caps: ALL_CAPS, cells: 196, runs }]);
+  });
+
   test("corrupted images: both verifiers agree, and what passes runs in bounds", () => {
     const random = rng(99);
-    const bases = appsWith("app.nhs").map((id) =>
-      lowerGraph(compileSource(readFileSync(join(APPS, id, "app.nhs"), "utf8")).package));
-    for (let g = 0; g < 40; g += 1) bases.push(lowerGraph(randomGraph(random)));
+    const bases = appsWith("app.ts").map((id) => imageOf(readFileSync(join(APPS, id, "app.ts"), "utf8")));
+    for (let g = 0; g < 40; g += 1) bases.push(imageOf(randomProgram(random)));
     const cases = [];
     for (let i = 0; i < 3000; i += 1) {
       const image = Uint8Array.from(bases[Math.floor(random() * bases.length)]);
@@ -333,7 +478,7 @@ describe("firmware VM matches the library VM", { skip }, () => {
   });
 
   test("an unbounded loop stops at its fuel and resumes where it stopped", () => {
-    // Lowered images are loop-free; hand-built one: loop { loadg 0; push1; add; storeg 0; jmp loop }
+    // Hand-built: loop { loadg 0; push1; add; storeg 0; jmp loop }
     const code = Uint8Array.from([7, 0, 0, 3, 13, 8, 0, 0, 40, 0xf5, 0xff, 0]);
     const parts = {
       code, consts: [], strings: [], functions: [{ pc: 0, base: 0, args: 0, locals: 0, rets: 0 }],

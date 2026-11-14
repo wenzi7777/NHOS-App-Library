@@ -1,9 +1,9 @@
 # NHVM/1 — the NHOS app virtual machine
 
-Status: **draft** (branch `feat/app-vm`). Replaces the flow graph
-(`FlowApp`) as the one and only kind of NHOS app. Nothing here ships until the
-performance gate in the plan passes; if it fails, the branch is dropped and
-the flow graph stays.
+Status: phase 1 shipped in firmware v2.0.0 (every app runs on the VM, the
+flow graph is gone). Phase 2 and 3 (v2.1.0, branch `feat/app-vm-p2`): apps
+are written in TypeScript ([authoring.md](authoring.md)) and reach storage,
+other apps, device settings and the I2C/UART pins through system calls (§8).
 
 ## 1. Goals and non-goals
 
@@ -19,8 +19,9 @@ Goals:
   four `FlowApp` slots use today (10,800 B, `flowApps` in the map file). The
   VM never calls `malloc`. Devices report a minimum free heap of ~50 KB of
   unknown contiguity; this design does not touch it.
-- **Existing apps keep working**: every `.nhs` app recompiles unchanged and
-  produces the same outputs, frame for frame.
+- **Existing apps keep working**: every 2.0.0 library app, rewritten in
+  TypeScript as 3.0.0, produces the same outputs frame for frame
+  (`sdk/test/equivalence.test.mjs` keeps the 2.0.0 packages as fixtures).
 
 Non-goals: dynamic allocation, strings as values, recursion, floating-point
 determinism across architectures beyond IEEE-754 single precision, running
@@ -159,11 +160,20 @@ declares its capability, argument and result counts and its fuel cost class.
 
 ### 5.1 Entry points
 
-A package lists entry points by event: `start`, `frame`, `tick`, `button`,
-`message`, `budget`, `stop`. Missing ones are ignored. The legacy
-declarations (`signal`, `event`, `emit`, `show`, ...) compile into the
-`frame` handler (and `tick` for `background yes`), in the order the flow
-graph evaluates them today.
+A package lists entry points by event (`VM_EVENTS`): `start` 0, `frame` 1,
+`tick` 2, `button` 3, `message` 4, `budget` 5, `stop` 6, `idle_tick` 7.
+Missing ones are ignored.
+
+- `start` runs once, before the first other handler.
+- `tick` runs on every 10 Hz tick; `idle_tick` only while no frame has
+  arrived for 250 ms (what `on("idle")` compiles to).
+- `button` runs for each short press. Without it, a press is seen by
+  `button()` (the `button` native) in the next frame or tick run.
+- `message` runs once per queued message. There is one `message` entry; it
+  compares the topic with `msg_is` and calls the handler for it.
+- `stop` runs when the app is stopped or removed, unless it faulted or is
+  suspended; then the device undoes what the app changed (device settings,
+  the stream, the UART) whatever the handler did.
 
 ### 5.2 Delivery
 
@@ -173,6 +183,8 @@ graph evaluates them today.
   event (same reasoning as `degraded`: a silent change in data fidelity must
   be recorded).
 - Other events go to a 4-entry queue; a full queue increments `events_dropped`.
+  Messages from other apps have their own 4-entry queue per app and run before
+  the next event, each as its own run.
 - Matrix reads always see the **latest** frame. A handler that suspends and
   resumes may see a newer frame after the resume; `frame_seq()` (§8) lets an
   author detect it. Loop-free handlers -- every legacy app -- never suspend
@@ -206,52 +218,82 @@ An app whose `frame` handler has not finished for **5 s** while frames keep
 arriving is stopped as `starved` (it can never keep up). Background apps that
 legitimately loop over ticks are exempt only for the `tick` handler.
 
-## 7. Package format (`.nha`, `format: "nhvm/1"`)
+## 7. Package format (`.nha`)
 
-Still canonical JSON, still ≤ 8192 B, so the install path, digest and
-`app_install` do not change:
+Canonical JSON (sorted keys, no whitespace), at most 8192 bytes, so the
+install path, digest and `app_install` are those of every other package:
 
 ```json
 {
-  "format": "nhvm/1",
-  "id": "gait", "name": "...", "version": "2.0.0", "summary": "...",
-  "capabilities": ["read_matrix", "emit_event"],
-  "min_os": "v2.0.0",
-  "image": { "code": 412, "consts": 96, "arena": 188, "stack": 16 },
-  "entries": { "frame": 0, "tick": 0 },
-  "functions": [ { "pc": 0, "locals": 0 } ],
-  "strings": ["heel_strike", "Heel"],
-  "consts": "<base64 float32[]>",
-  "code": "<base64 bytecode>"
+  "nhapp": 1,
+  "kind": "flow",
+  "name": "taps",
+  "manifest": {
+    "id": "taps", "name": "Tap Counter", "version": "3.0.0", "author": "...",
+    "summary": "...", "capabilities": ["button", "display", "read_matrix"],
+    "min_os": "v2.1.0"
+  },
+  "vm": "<base64 image>",
+  "symbols": [{ "name": "press", "kind": "Debounce", "type": "boolean" }]
 }
 ```
 
-- `strings` holds labels and event names (≤ 23 chars, printable ASCII);
-  parameter records refer to them by index.
-- `image` sizes are in bytes; the device recomputes them from the content and
-  refuses a mismatch.
-- A package without `format` is a flow graph: the new firmware does not run
-  it and reports it as `needs_update` in `app_list`.
+- `vm` is the image: header, function table, entries, init records, node
+  table, strings, constants, code (`encodeImage` in `vm.mjs`). Strings hold
+  labels, event names, keys and topics (<= 23 characters, printable ASCII).
+- The **node table** lists each stateful object and then each top-level
+  `let`, with its op, flags (bit 0 persist, bit 1 boolean) and arena slot.
+  The device keys persisted counters and `app_list outputs` by it; the
+  Desktop's live view reads values through it. `symbols` gives each entry its
+  source name, in the same order; the device ignores it.
+- A package with `nodes` is a 2.0.0 flow graph package; v2.1.0 tools refuse it
+  (`nodes_not_supported:rebuild_with_sdk_3`). The 2.0.0 firmware ran its `vm`
+  and ignored `nodes`, so a 3.0.0 package needs only `min_os: v2.1.0` to be
+  refused cleanly by an older device.
 
 ## 8. System calls
 
-The table lives in `opset.mjs` next to the ops and is generated into
-`AppContract.h`. Append-only numbering. Phase 1 needs only:
+The table is `VM_SYSCALLS` in `vmset.mjs`, generated into `AppContract.h`.
+Append-only numbering. Strings are string-table indices.
 
 | id | Name | Cap | Args → Res | Meaning |
 |---|---|---|---|---|
 | 0 | `now_ms` | — | 0 → 1 | uptime ms (mod 2^24) |
 | 1 | `frame_seq` | — | 0 → 1 | sequence of the latest frame (mod 2^24) |
-| 2 | `rows` / 3 `cols` | `read_matrix` | 0 → 1 | matrix shape |
+| 2 / 3 | `rows` / `cols` | `read_matrix` | 0 → 1 | matrix shape |
 | 4 | `cell` | `read_matrix` | 2 → 1 | one cell (`r`, `c`; out of range → fault) |
-| 5 | `emit_value` | `emit_event` | 2 → 0 | string index, value |
-| 6 | `log` | — | 2 → 0 | string index, value; rate-limited |
+| 5 | `emit_value` | `emit_event` | 2 → 0 | string, value |
+| 6 | `log` | — | 2 → 0 | string, value; rate-limited |
+| 7 | `store_get` | `storage`★ | 1 → 1 | key → value (0 if unset); ≤ 16 keys |
+| 8 | `store_set` | `storage`★ | 2 → 0 | key, value |
+| 9 | `store_append` | `storage`★ | 5 → 1 | file, a, b, c, d → 1 written / 0 quota full |
+| 10 | `store_clear` | `storage`★ | 1 → 0 | file |
+| 11 | `app_publish` | `app_ipc` | 2 → 0 | topic, value |
+| 12 | `msg_value` | `app_ipc` | 0 → 1 | the current message's value |
+| 13 | `msg_is` | `app_ipc` | 1 → 1 | whether the current message's topic is this string |
+| 14 | `device_config_get` | `device_config`★ | 1 → 1 | whitelisted key → value |
+| 15 | `device_config_set` | `device_config`★ | 2 → 1 | key, value → 1 applied / 0 refused |
+| 16 | `device_stream` | `device_stream`★ | 1 → 0 | 0 pause / 1 resume streaming |
+| 17 | `i2c_read8` | `io_i2c`★ | 2 → 1 | addr, reg → byte or -1 |
+| 18 | `i2c_read16` | `io_i2c`★ | 2 → 1 | addr, reg → big-endian word or -1 |
+| 19 | `i2c_write8` | `io_i2c`★ | 3 → 1 | addr, reg, byte → 0 or -1 |
+| 20 | `i2c_read` | `io_i2c`★ | 4 → 1 | addr, reg, base, n → n or -1 |
+| 21 | `i2c_write` | `io_i2c`★ | 3 → 1 | addr, base, n → n or -1 |
+| 22 | `uart_open` | `io_uart`★ | 1 → 1 | baud → 1 / 0 |
+| 23 | `uart_close` | `io_uart`★ | 0 → 0 | |
+| 24 | `uart_write` | `io_uart`★ | 1 → 1 | byte → bytes queued |
+| 25 | `uart_write_buf` | `io_uart`★ | 2 → 1 | base, n → bytes queued |
+| 26 | `uart_available` | `io_uart`★ | 0 → 1 | bytes waiting |
+| 27 | `uart_read` | `io_uart`★ | 0 → 1 | a byte or -1 |
 
-Reserved for later phases (numbers assigned when implemented, each with its
-own capability and, where it applies, the board allow-list and fail-safe
-rules of the plan): `store.*`, `app.publish/subscribe`, `device.config_get/set`,
-`device.stream`, `io.gpio_*`, `io.pwm_*`, `io.i2c_*`, `io.uart_*`,
-`net.send`.
+★ dangerous: the install must grant it (`app_install` `grant`). `base, n`
+name arena slots `[base, base + n)`, one byte per slot, `n` ≤ 32; a range
+outside the arena or a string index outside the table is `bad_syscall_arg`.
+An I2C address outside 0x08–0x77 or one of the board's own chips
+(`I2C_DENIED`), a value that is not a byte, a NACK or a timeout returns -1
+instead: hardware that is not there is not the app's bug. `io_i2c`/`io_uart` exist only on boards
+with `NHOS_BOARD_HAS_APP_I2C`/`_UART` (v1.5.F, v2.0.F); elsewhere the install
+is refused as `capability_unsupported`.
 
 ## 9. Verifier (on the device, at install and bind)
 
@@ -277,9 +319,15 @@ pin the two together on shared fixtures.
 
 ## 10. Conformance
 
-`sdk/test/fixtures/vm/` holds, for every op and syscall and for each library
-app: a package, an input trace (frames, button presses, ticks) and the
-expected outputs (events, OLED rows, strip, LED). The JS VM (simulator) and
-the C VM (native test harness, built for the host) must both reproduce them
-byte for byte, and each migrated app must reproduce the outputs of its flow
-graph version on the same trace.
+- `sdk/test/vm-native.test.mjs` builds `VmCore.cpp` for the host under the
+  address and undefined-behaviour sanitizers and runs it side by side with
+  `vm.mjs` on every library app, on 300 random programs from the compiler
+  (`randomProgram` in `helpers.mjs`: loops, functions, short-circuits, every
+  object and output) and on 3000 corrupted images. Verdicts, host calls and
+  every arena slot must match bit for bit.
+- `sdk/test/equivalence.test.mjs` runs each 3.0.0 library app against its
+  2.0.0 package (kept in `sdk/test/fixtures/apps-2.0.0/`) through random
+  traces of frames, ticks, presses and sensor samples; every event, LED,
+  OLED row, strip pixel and persisted counter must match after every step.
+- `sdk/test/firmware-contract.test.mjs` checks that `AppContract.h` is the
+  one `gen-contract` writes and that the firmware's constants match.

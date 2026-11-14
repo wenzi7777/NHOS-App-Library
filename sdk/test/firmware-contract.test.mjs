@@ -157,9 +157,9 @@ describe("cost model contract", { skip }, () => {
     assert.match(coreCpp, /const VmOpInfo& info = kVmOps\[out\.opcode\];/);
     assert.match(coreCpp, /kVmNatives\[op\]\.params/);
     assert.match(coreCpp, /const uint16_t cap = kFlowOps\[op\]\.capability;/);
-    assert.match(coreCpp, /const uint16_t cap = kVmSyscalls\[insn\.a\]\.capability;/);
+    assert.match(coreCpp, /const uint32_t cap = kVmSyscalls\[insn\.a\]\.capability;/);
     assert.match(coreCpp, /pops = kFlowOps\[insn\.a\]\.inputs;/);
-    assert.match(body(source("AppPackage.cpp"), "uint16_t AppPackage::capabilityFromName"), /kAppCapabilityNames/);
+    assert.match(body(source("AppPackage.cpp"), "uint32_t AppPackage::capabilityFromName"), /kAppCapabilityNames/);
   });
 
   test("the cost estimate uses each op's own cost", () => {
@@ -408,7 +408,7 @@ describe("v1.6.0 contract", { skip }, () => {
   test("a flow slot may hold every capability a package declares", () => {
     // A capability the slot's mask drops is granted by the library and
     // silently withheld by the device.
-    const start = flowCpp.indexOf("constexpr uint16_t kSlotAllowedCaps");
+    const start = flowCpp.indexOf("constexpr uint32_t kSlotAllowedCaps");
     assert.ok(start >= 0, "kSlotAllowedCaps not found");
     const allowed = flowCpp.slice(start, flowCpp.indexOf(";", start));
     for (const name of Object.keys(CAPABILITIES)) {

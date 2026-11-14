@@ -3,9 +3,9 @@
 /**
  * nhos -- the NHOS App Library command line.
  *
- *   node sdk/bin/nhos.mjs compile  [app.nhs ...] [--write] [--cells N]
+ *   node sdk/bin/nhos.mjs compile  [app.ts ...] [--write] [--cells N]
  *   node sdk/bin/nhos.mjs validate [app.nha ...] [--cells N]
- *   node sdk/bin/nhos.mjs simulate <app.nha|app.nhs> <samples.csv> [--rows R --cols C]
+ *   node sdk/bin/nhos.mjs simulate <app.nha|app.ts> <samples.csv> [--rows R --cols C]
  *                                  [--events out.events.csv] [--compare recorded.events.csv] [--budget]
  *                                  [--press ms,ms,...]
  *   node sdk/bin/nhos.mjs build-index [--check]
@@ -28,7 +28,6 @@ import {
   DEFAULT_CELL_COUNT,
   MAX_EXT_LEDS,
   OLED_COLS,
-  OPS,
   PackageError,
   Simulator,
   canonicalBytes,
@@ -36,10 +35,11 @@ import {
   compareEvents,
   compileSource,
   formatEventsCsv,
-  graphCostUs,
+  fromBase64,
   parseEventsCsv,
   parseSamplesCsv,
   validatePackage,
+  verifyImage,
 } from "../lib/index.mjs";
 import { CONTRACT_FILES, backendModule, firmwareHeader } from "../lib/contract.mjs";
 
@@ -120,7 +120,7 @@ function compileFile(path, options = {}) {
 function cmdCompile(argv) {
   const { options, positional } = parseArgs(argv, { write: "flag", cells: "value" });
   const cellCount = intOption(options.cells);
-  const paths = positional.length ? positional : appFiles("app.nhs");
+  const paths = positional.length ? positional : appFiles("app.ts");
   let failed = 0;
   for (const path of paths) {
     let result;
@@ -135,8 +135,9 @@ function cmdCompile(argv) {
     }
     const { pkg, report } = result;
     if (options.write) writeFileSync(join(dirname(path), "app.nha"), canonicalBytes(pkg));
-    console.log(`  ok ${shown(path)}: ${report.nodes} nodes (${report.reused} shared), ~${report.estimatedUs}us, `
-      + `${report.memoryBytes}B ring, needs ${report.minOs}`);
+    const cost = report.estimatedUs === null ? "time-sliced (loops)" : `~${report.estimatedUs}us`;
+    console.log(`  ok ${shown(path)}: ${report.codeBytes}B code, ${report.poolBytes}B RAM, ${cost}, needs ${report.minOs}`
+      + (report.dangerous.length ? `, asks for ${report.dangerous.join(", ")}` : ""));
     for (const note of report.notes) console.log(`     note: line ${note.line}: ${note.message}`);
   }
   return failed ? 1 : 0;
@@ -159,7 +160,7 @@ function cmdValidate(argv) {
       // Validated as the bytes on disk, since those are what get uploaded.
       const raw = readFileSync(path);
       const report = validatePackage(JSON.parse(raw.toString("utf8")), raw, { cellCount });
-      console.log(`  ok ${shown(path)}: ${report.id} v${report.version} ${report.nodes} nodes, `
+      console.log(`  ok ${shown(path)}: ${report.id} v${report.version}, `
         + `~${report.estimatedUs}us, ${report.size}B, needs ${report.minOs}`);
     } catch (error) {
       console.log(`FAIL ${shown(path)}: ${error instanceof PackageError ? error.code : `unreadable: ${error instanceof Error ? error.message : error}`}`);
@@ -177,9 +178,9 @@ function cmdSimulate(argv) {
     rows: "value", cols: "value", events: "value", compare: "value", budget: "flag", press: "value",
   });
   const [packagePath, samplesPath] = positional;
-  if (!packagePath || !samplesPath) throw new UsageError("simulate needs a package (.nha or .nhs) and a samples CSV");
+  if (!packagePath || !samplesPath) throw new UsageError("simulate needs a package (.nha or .ts) and a samples CSV");
 
-  const pkg = packagePath.endsWith(".nhs")
+  const pkg = packagePath.endsWith(".ts")
     ? compileFile(packagePath).pkg
     : JSON.parse(readFileSync(packagePath, "utf8"));
   const frames = parseSamplesCsv(readFileSync(samplesPath, "utf8"), {
@@ -208,12 +209,9 @@ function cmdSimulate(argv) {
 
   if (options.budget) {
     const cells = frames[0].values.length;
-    console.log(`cells: ${cells}   estimated: ${graphCostUs(pkg.nodes, cells)}us`);
-    pkg.nodes.forEach((/** @type {Record<string, any>} */ node, /** @type {number} */ index) => {
-      const op = OPS[String(node.op)];
-      const cost = op.sweep ? op.nsPerCell * cells : op.nsFlat;
-      console.log(`  [${String(index).padStart(2)}] ${String(node.op).padEnd(14)} ~${(cost / 1000).toFixed(1).padStart(6)}us`);
-    });
+    const verified = verifyImage(fromBase64(pkg.vm), { capabilities: pkg.manifest?.capabilities ?? [], cellCount: cells });
+    console.log(`cells: ${cells}   estimated: ${verified.loopFree ? `${Math.ceil(verified.estimatedNs / 1000)}us` : "time-sliced (loops)"}`
+      + `   RAM: ${verified.poolBytes}B`);
   }
 
   const { rows, cols } = frames[0];
@@ -287,7 +285,7 @@ function localised(value, fallback) {
   return Object.fromEntries(LOCALES.map((locale) => [locale, text]));
 }
 
-/** The JSON-source files an app directory may hold instead of an app.nhs. */
+/** The JSON-source files an app directory may hold instead of an app.ts. */
 const JSON_SOURCES = ["readout.json", "panel.json"];
 
 /**
@@ -304,11 +302,11 @@ function jsonSourceOf(appDir) {
 function buildEntry(appDir) {
   const jsonSource = jsonSourceOf(appDir);
   // A readout or panel has no graph to compile: the JSON IS the source, and
-  // it is what a reviewer reads. Otherwise the .nhs is the artifact under
+  // it is what a reviewer reads. Otherwise the app.ts is the artifact under
   // review and app.nha is derived from it, never hand-edited.
   const doc = jsonSource
     ? JSON.parse(readFileSync(jsonSource, "utf8"))
-    : compileFile(join(appDir, "app.nhs")).pkg;
+    : compileFile(join(appDir, "app.ts")).pkg;
   const raw = canonicalBytes(doc);
   const report = validatePackage(doc, raw);
   writeFileSync(join(appDir, "app.nha"), raw);
@@ -383,7 +381,7 @@ function cmdBuildIndex(argv) {
   const appDirs = readdirSync(APPS, { withFileTypes: true })
     .filter((entry) => entry.isDirectory())
     .map((entry) => join(APPS, entry.name))
-    .filter((dir) => existsSync(join(dir, "app.nhs")) || JSON_SOURCES.some((name) => existsSync(join(dir, name))))
+    .filter((dir) => existsSync(join(dir, "app.ts")) || JSON_SOURCES.some((name) => existsSync(join(dir, name))))
     .filter(isListed)
     .sort();
   const entries = appDirs.map(buildEntry);
@@ -532,9 +530,9 @@ const COMMANDS = {
   "gen-contract": cmdGenContract,
 };
 
-const USAGE = `  node sdk/bin/nhos.mjs compile  [app.nhs ...] [--write] [--cells N]
+const USAGE = `  node sdk/bin/nhos.mjs compile  [app.ts ...] [--write] [--cells N]
   node sdk/bin/nhos.mjs validate [app.nha ...] [--cells N]
-  node sdk/bin/nhos.mjs simulate <app.nha|app.nhs> <samples.csv> [--rows R --cols C]
+  node sdk/bin/nhos.mjs simulate <app.nha|app.ts> <samples.csv> [--rows R --cols C]
                                  [--events out.events.csv] [--compare recorded.events.csv] [--budget]
                                  [--press ms,ms,...]
   node sdk/bin/nhos.mjs build-index [--check]

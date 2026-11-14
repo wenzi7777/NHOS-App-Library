@@ -3,24 +3,25 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { compileSource } from "../lib/index.mjs";
-import { FEATURE_FIELDS, IMU_FIELDS, MAG_FIELDS, OPS, minOsFor } from "../lib/opset.mjs";
 
 export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
 export const APPS = join(ROOT, "apps");
 export const FIRMWARE = resolve(ROOT, "..", "NewHorizonsOS-OTA", "firmware", "newhorizons_os");
 
-export const HEADER = `app demo {
-  name    "Demo"
-  version 1.0.0
-  author  wenzi7777
-  summary "test fixture"
-}
+export const HEADER = `export const manifest = { id: "demo", name: "Demo", version: "1.0.0", author: "wenzi7777", summary: "test fixture" };
 `;
 
-/** @param {string} body */
-export function build(body) {
-  return compileSource(HEADER + body);
+/**
+ * Compiles an app.ts body under a test manifest.
+ * @param {string} body
+ * @param {{cellCount?: number}} [options]
+ */
+export function build(body, options) {
+  return compileSource(HEADER + body, options);
 }
+
+/** A body's frame handler alone: `build(onFrame("emit(...)"))`. @param {string} body */
+export const onFrame = (body) => `on("frame", () => {\n${body}\n});\n`;
 
 /** @param {string} id */
 export function loadPackage(id) {
@@ -70,97 +71,171 @@ export function rng(seed) {
 }
 
 /**
- * A random graph the compiler could have produced: boolean consumers only
- * read boolean nodes, feature_get only reads features, gates skip forward.
+ * A random app.ts the compiler accepts: stateful objects, arrays, functions,
+ * loops, short-circuits and every output, spread over several handlers. Only
+ * the v2.0.0 host calls (no store/ipc/device/io) so the firmware harness can
+ * run it.
  * @param {() => number} random
+ * @param {{handlers?: string[]}} [options]
  */
-export function randomGraph(random) {
-  /** @type {Record<string, any>[]} */
-  const nodes = [];
-  const numeric = () => {
-    const candidates = nodes.map((n, i) => [n, i]).filter(([n]) => n.op !== "emit" && n.op !== "emit_value" && n.op !== "led").map(([, i]) => i);
-    return candidates[Math.floor(random() * candidates.length)];
-  };
-  const boolean = () => {
-    const candidates = nodes.map((n, i) => [n, i]).filter(([n]) => OPS[n.op].boolean || (n.op === "feature_get" && n.field === "in_contact") || n.op === "gate").map(([, i]) => i);
-    return candidates.length ? candidates[Math.floor(random() * candidates.length)] : null;
-  };
+export function randomProgram(random, { handlers = ["frame", "tick", "idle", "button", "start", "stop"] } = {}) {
   const pick = (/** @type {any[]} */ list) => list[Math.floor(random() * list.length)];
-  nodes.push({ op: "features" });
-  nodes.push({ op: "feature_get", in: 0, field: "in_contact" });
-  nodes.push({ op: "threshold", in: [numeric()], value: 400, hysteresis: 50 });
-  const count = 6 + Math.floor(random() * 18);
-  let hasFeatures = true;
-  while (nodes.length < count) {
-    const kind = random();
-    const i = nodes.length;
-    if (kind < 0.12) {
-      nodes.push(pick([
-        { op: "total" }, { op: "peak" }, { op: "arg_max" }, { op: "row_centroid" }, { op: "col_centroid" },
-        { op: "active_cells", value: 300 },
-        { op: "region_sum", r0: 0, c0: 0, r1: 3, c1: 4 },
-        { op: "region_peak", r0: 0, c0: 50, r1: 100, c1: 100, rel: 3 },
-        { op: "region_active", r0: 0, c0: 0, r1: 50, c1: 30, rel: 1, value: 200 },
-        { op: "region_row_centroid", r0: 1, c0: 1, r1: 9, c1: 9 },
-        { op: "region_col_centroid", r0: 0, c0: 0, r1: 100, c1: 49, rel: 2 },
-      ]));
-    } else if (kind < 0.2 && hasFeatures) {
-      nodes.push({ op: "feature_get", in: 0, field: pick([...FEATURE_FIELDS]) });
-    } else if (kind < 0.35) {
-      nodes.push({ op: pick(["add", "sub", "mul", "div", "min", "max", "mod", "atan2"]), in: [numeric(), numeric()] });
-    } else if (kind < 0.42) {
-      nodes.push(pick([
-        { op: "abs", in: numeric() }, { op: "sqrt", in: numeric() }, { op: "delta", in: numeric(), value: random() < 0.5 ? 0 : 12.5 },
-        { op: "clamp", in: numeric(), lo: -5, hi: 900 }, { op: "const", value: Math.round(random() * 1000) / 10 },
-      ]));
-    } else if (kind < 0.5) {
-      nodes.push({ op: pick(["mean", "max_hold", "integrate"]), in: numeric(), window: 1 + Math.floor(random() * 20) });
-    } else if (kind < 0.6) {
-      nodes.push({ op: "threshold", in: numeric(), value: Math.round(random() * 2000), hysteresis: Math.round(random() * 100) });
-    } else {
-      const b = boolean();
-      if (b === null) continue;
-      const choice = random();
-      if (choice < 0.08) nodes.push({ op: "debounce", in: b, ms: Math.floor(random() * 200) });
-      else if (choice < 0.15) nodes.push({ op: "not", in: b });
-      else if (choice < 0.22) nodes.push({ op: "counter", in: b, persist: random() < 0.5 ? 1 : 0 });
-      else if (choice < 0.28) {
-        const r = boolean();
-        nodes.push({ op: "counter_reset", in: [b, r], persist: random() < 0.5 ? 1 : 0 });
-      } else if (choice < 0.34) nodes.push({ op: "duration", in: b });
-      else if (choice < 0.4) nodes.push({ op: "interval", in: b });
-      else if (choice < 0.46) nodes.push({ op: "peak_since", in: [numeric(), b] });
-      else if (choice < 0.52) nodes.push({ op: "select", in: [b, numeric(), numeric()] });
-      else if (choice < 0.58) nodes.push({ op: "emit", in: b, event: `e${i}` });
-      else if (choice < 0.64) nodes.push({ op: "emit_value", in: [b, numeric()], event: `v${i}`, ...(random() < 0.3 ? { fall: 1 } : {}) });
-      else if (choice < 0.7) nodes.push({ op: "led", in: b, rgb: pick(["red", "green", "blue", "white"]) });
-      else if (choice < 0.76) nodes.push({ op: "gate", in: [b, b], span: 1 + Math.floor(random() * 5) });
-      else if (choice < 0.8) nodes.push({ op: "ext_pixel", in: b, index: Math.floor(random() * 9), rgb: pick(["red", "green", "blue"]) });
-      else if (choice < 0.84) nodes.push({ op: "ext_meter", in: numeric(), lo: 0, hi: 1000 });
-      else if (choice < 0.9) nodes.push({ op: "oled_text", in: numeric(), row: Math.floor(random() * 4), label: "v", digits: Math.floor(random() * 4) });
-      else if (choice < 0.94) nodes.push({ op: "oled_bar", in: numeric(), row: Math.floor(random() * 4), label: "bar", lo: 0, hi: 500 });
-      else nodes.push(pick([
-        { op: "button" }, { op: "linked" }, { op: "battery" }, { op: "uptime" }, { op: "budget_load" }, { op: "grace_left" },
-        { op: "imu", field: pick([...IMU_FIELDS]) }, { op: "mag", field: pick([...MAG_FIELDS]) },
-      ]));
-    }
-    hasFeatures = true;
+  const int = (/** @type {number} */ lo, /** @type {number} */ hi) => lo + Math.floor(random() * (hi - lo + 1));
+  const num = () => (random() < 0.5 ? String(int(0, 20)) : String(Math.round(random() * 20000) / 10));
+  const lines = ['export const manifest = { id: "rand", name: "Random", version: "1.0.0", author: "test" };'];
+  const numericObjects = [];
+  const boolObjects = [];
+  const objects = int(1, 6);
+  for (let i = 0; i < objects; i += 1) {
+    const kind = pick(["Threshold", "Debounce", "Edge", "Mean", "MaxHold", "Integrate", "Delta", "Counter", "CounterP", "Duration", "Interval", "PeakSince"]);
+    const name = `o${i}`;
+    const ctor = {
+      Threshold: `new Threshold(${int(0, 2000)}, ${int(0, 100)})`,
+      Debounce: `new Debounce(${int(0, 200)})`,
+      Edge: "new Edge()",
+      Mean: `new Mean(${int(1, 20)})`,
+      MaxHold: `new MaxHold(${int(1, 20)})`,
+      Integrate: `new Integrate(${int(1, 20)})`,
+      Delta: random() < 0.5 ? "new Delta()" : `new Delta(${num()})`,
+      Counter: "new Counter()",
+      CounterP: "new Counter({ persist: true })",
+      Duration: "new Duration()",
+      Interval: "new Interval()",
+      PeakSince: "new PeakSince()",
+    }[kind];
+    lines.push(`const ${name} = ${ctor};`);
+    const takes = ["Threshold", "Mean", "MaxHold", "Integrate", "Delta", "PeakSince"].includes(kind) ? "number" : "boolean";
+    (["Threshold", "Debounce", "Edge"].includes(kind) ? boolObjects : numericObjects).push({ name, kind, takes });
   }
-  return {
-    nhapp: 1,
-    kind: "flow",
-    manifest: {
-      id: "rand",
-      capabilities: ["read_matrix", "emit_event", "drive_led", "button", "display", "drive_ext_led", "tick", "power", "link", "read_imu", "read_mag", "persist"],
-    },
-    nodes,
+  const hasRegion = random() < 0.5;
+  if (hasRegion) lines.push(random() < 0.5
+    ? `const reg = new Region({ rows: [0, ${int(0, 4)}], cols: [${int(0, 2)}, ${int(3, 6)}] });`
+    : `const reg = new Region({ rows: [0, ${int(10, 100)}], cols: [${int(0, 40)}, 100], percent: true });`);
+  const hasFeatures = random() < 0.4;
+  if (hasFeatures) lines.push("const feat = new Features();");
+  const arrayLength = int(2, 12);
+  lines.push(`const arr = new Float32Array(${arrayLength});`);
+  const globals = int(1, 4);
+  for (let i = 0; i < globals; i += 1) lines.push(random() < 0.8 ? `let g${i} = ${num()};` : `let b${i} = ${random() < 0.5};`);
+  const numGlobals = Array.from({ length: globals }, (_, i) => lines.some((l) => l.startsWith(`let g${i} `)) ? `g${i}` : null).filter(Boolean);
+  const boolGlobals = Array.from({ length: globals }, (_, i) => lines.some((l) => l.startsWith(`let b${i} `)) ? `b${i}` : null).filter(Boolean);
+  let events = 0;
+  let loops = 0;
+  /** Functions the code being generated may call (none from f0, f0 from f1). */
+  let callable = ["f0", "f1"];
+
+  /** @param {number} depth @param {string[]} locals */
+  const numeric = (depth, locals) => {
+    const r = random();
+    if (depth > 2 || r < 0.25) {
+      return pick([
+        num, () => pick(numGlobals.length ? numGlobals : ["0"]), () => (locals.length ? pick(locals) : num()),
+        () => "matrix.total()", () => "matrix.peak()", () => `matrix.activeCells(${int(0, 500)})`, () => "matrix.argMax()",
+        () => "matrix.rowCentroid()", () => "matrix.colCentroid()", () => "matrix.rows", () => "matrix.cols",
+        () => `imu.${pick(["ax", "ay", "az", "gx", "gy", "gz", "accMag", "gyroMag", "pitch", "roll"])}`,
+        () => `mag.${pick(["x", "y", "z", "strength", "heading"])}`,
+        () => pick(["battery()", "uptime()", "now()", "frameSeq()", "budget.load", "budget.graceLeft"]),
+        () => `arr[${int(0, arrayLength - 1)}]`, () => "arr.length",
+        () => (numericObjects.length ? `${pick(numericObjects).name}.value` : num()),
+        () => (hasRegion ? `reg.${pick(["sum()", "peak()", `active(${int(0, 400)})`, "rowCentroid()", "colCentroid()"])}` : num()),
+        () => (hasFeatures ? `feat.${pick(["totalForce", "peak", "peak01", "peakIndex", "activeCells", "centroidRow", "centroidCol", "value"])}` : num()),
+        () => "Math.PI",
+      ])();
+    }
+    const a = () => numeric(depth + 1, locals);
+    return pick([
+      () => `(${a()} ${pick(["+", "-", "*", "/", "%"])} ${a()})`,
+      () => `Math.${pick(["abs", "sqrt", "floor", "ceil", "round"])}(${a()})`,
+      () => `Math.${pick(["min", "max"])}(${a()}, ${a()}${random() < 0.3 ? `, ${a()}` : ""})`,
+      () => `clamp(${a()}, ${num()}, ${num()})`,
+      () => `atan2deg(${a()}, ${a()})`,
+      () => `(${boolean(depth + 1, locals)} ? ${a()} : ${a()})`,
+      () => `-(${a()})`,
+      () => (numericObjects.length ? (() => {
+        const o = pick(numericObjects);
+        return o.kind === "PeakSince" ? `${o.name}.update(${a()}, ${boolean(depth + 1, locals)})`
+          : o.takes === "number" ? `${o.name}.update(${a()})` : `${o.name}.update(${boolean(depth + 1, locals)})`;
+      })() : a()),
+      () => (hasFeatures ? "feat.update()" : a()),
+      () => (callable.length ? `${pick(callable)}(${a()}, ${a()})` : a()),
+      () => `(${a()} ${pick(["&", "|", "^"])} ${int(0, 255)})`,
+      () => `matrix.cell(0, ${int(0, 7)})`,
+    ])();
   };
+  /** @param {number} depth @param {string[]} locals @returns {string} */
+  const boolean = (depth, locals) => {
+    const r = random();
+    if (depth > 2 || r < 0.3) {
+      return pick([
+        () => `${numeric(depth + 1, locals)} ${pick([">", ">=", "<", "<=", "===", "!=="])} ${num()}`,
+        () => (boolObjects.length ? `${pick(boolObjects).name}.${pick(["value", "rose", "fell"])}` : "true"),
+        () => (boolGlobals.length ? pick(boolGlobals) : "false"),
+        () => "button.pressed()", () => "linked()",
+        () => (hasFeatures ? "feat.inContact" : "true"),
+      ])();
+    }
+    const b = () => boolean(depth + 1, locals);
+    return pick([
+      () => `(${b()} ${pick(["&&", "||"])} ${b()})`,
+      () => `!${b()}`,
+      () => (boolObjects.length ? (() => {
+        const o = pick(boolObjects);
+        return o.kind === "Threshold" ? `${o.name}.update(${numeric(depth + 1, locals)})` : `${o.name}.update(${b()})`;
+      })() : b()),
+      () => `${numeric(depth + 1, locals)} > ${numeric(depth + 1, locals)}`,
+    ])();
+  };
+  /** @param {number} depth @param {string[]} locals @param {string} indent @param {boolean} inLoop */
+  const statements = (depth, locals, indent, inLoop) => {
+    const out = [];
+    const count = int(1, depth === 0 ? 6 : 3);
+    for (let s = 0; s < count; s += 1) {
+      const r = random();
+      if (r < 0.15 && numGlobals.length) out.push(`${indent}${pick(numGlobals)} ${pick(["=", "+=", "-=", "*="])} ${numeric(0, locals)};`);
+      else if (r < 0.2 && boolGlobals.length) out.push(`${indent}${pick(boolGlobals)} = ${boolean(0, locals)};`);
+      else if (r < 0.27) out.push(`${indent}arr[${int(0, arrayLength - 1)}] = ${numeric(0, locals)};`);
+      else if (r < 0.33) {
+        const name = `l${loops++}`;
+        out.push(`${indent}let ${name} = ${numeric(0, locals)};`);
+        locals = [...locals, name];
+      } else if (r < 0.43 && depth < 2) {
+        out.push(`${indent}if (${boolean(0, locals)}) {`, ...statements(depth + 1, locals, `${indent}  `, inLoop));
+        if (random() < 0.5) out.push(`${indent}} else {`, ...statements(depth + 1, locals, `${indent}  `, inLoop));
+        out.push(`${indent}}`);
+      } else if (r < 0.5 && depth < 2) {
+        const i = `i${loops++}`;
+        const n = int(1, Math.min(arrayLength, 8));
+        out.push(`${indent}for (let ${i} = 0; ${i} < ${n}; ${i}++) {`, `${indent}  arr[${i}] = arr[${i}] + ${numeric(1, [...locals, i])};`,
+          ...statements(depth + 1, [...locals, i], `${indent}  `, true), `${indent}}`);
+      } else if (r < 0.54 && depth < 2) {
+        const k = `k${loops++}`;
+        out.push(`${indent}let ${k} = 0;`, `${indent}while (${k} < ${int(1, 6)}) {`, `${indent}  ${k} += 1;`,
+          ...statements(depth + 1, [...locals, k], `${indent}  `, true), `${indent}}`);
+      } else if (r < 0.56 && inLoop) out.push(`${indent}if (${boolean(1, locals)}) ${pick(["break", "continue"])};`);
+      else if (r < 0.64) out.push(`${indent}emit("v${events++}", ${numeric(0, locals)});`);
+      else if (r < 0.68) out.push(`${indent}event("e${events++}", ${boolean(0, locals)});`);
+      else if (r < 0.71) out.push(`${indent}led.set(Color.${pick(["Red", "Green", "Blue", "White"])}, ${boolean(0, locals)});`);
+      else if (r < 0.74) out.push(`${indent}strip.pixel(${int(0, 8)}, Color.${pick(["Red", "Green", "Blue", "White", "Off"])}, ${boolean(0, locals)});`);
+      else if (r < 0.76) out.push(`${indent}strip.meter(${numeric(0, locals)}, ${int(-100, 0)}, ${int(1, 2000)});`);
+      else if (r < 0.81) out.push(`${indent}oled.text(${int(0, 3)}, "v${s}", ${numeric(0, locals)}, ${int(0, 3)});`);
+      else if (r < 0.84) out.push(`${indent}oled.bar(${int(0, 3)}, "b", ${numeric(0, locals)}, ${int(-50, 0)}, ${int(1, 1500)});`);
+      else if (r < 0.86) out.push(`${indent}log("x", ${numeric(0, locals)});`);
+      else if (r < 0.93 && (numericObjects.length || boolObjects.length)) {
+        const o = pick([...numericObjects, ...boolObjects]);
+        if (o.kind === "PeakSince") out.push(`${indent}${o.name}.update(${numeric(0, locals)}, ${boolean(0, locals)});`);
+        else if (o.kind === "Counter" || o.kind === "CounterP") out.push(`${indent}${o.name}.update(${boolean(0, locals)}${random() < 0.3 ? `, ${boolean(1, locals)}` : ""});`);
+        else if (o.takes === "number") out.push(`${indent}${o.name}.update(${numeric(0, locals)});`);
+        else out.push(`${indent}${o.name}.update(${boolean(0, locals)});`);
+      } else out.push(`${indent}${pick(numGlobals.length ? numGlobals : ["arr[0]"])} = f${int(0, 1)}(${numeric(1, locals)}, ${numeric(1, locals)});`);
+    }
+    return out;
+  };
+  callable = [];
+  lines.push("function f0(a: number, b: number): number {", `  return ${numeric(1, ["a", "b"])};`, "}");
+  callable = ["f0"];
+  lines.push("function f1(a: number, b: number): number {", `  if (${boolean(1, ["a", "b"])}) return f0(b, a);`, `  return ${numeric(1, ["a", "b"])};`, "}");
+  callable = ["f0", "f1"];
+  const chosen = handlers.filter((h) => h === "frame" || random() < 0.4);
+  for (const h of chosen) lines.push(`on("${h}", () => {`, ...statements(0, [], "  ", false), "});");
+  return `${lines.join("\n")}\n`;
 }
-
-
-/**
- * The firmware the graph's ops need. Every compiled package now declares at
- * least v2.0.0 (the VM); this is what its nodes alone would ask for.
- * @param {Record<string, any>} pkg
- */
-export const opsMinOs = (pkg) => minOsFor(pkg.nodes, pkg.manifest.capabilities ?? []);

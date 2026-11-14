@@ -12,7 +12,7 @@ a 5x7 sensor.
 **Needs:** New Horizons OS v1.6.0 and the OLED (v1.0.F / v1.5.F), with the
 device's OLED page set to `app`.
 
-The source is [`app.nhs`](app.nhs); `app.nha` is compiled from it.
+The source is [`app.ts`](app.ts); `app.nha` is compiled from it.
 Install from the Apps page in the New Horizons Desktop app.
 
 See the [authoring guide](../../docs/authoring.md) for the op reference and the

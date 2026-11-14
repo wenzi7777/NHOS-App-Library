@@ -8,7 +8,7 @@
 
 **需要**：New Horizons OS v1.5.0 以及带灯条的板（v1.0.F 显示 3 个像素，v1.5.F 显示 9 个）。
 
-源代码为 [`app.nhs`](app.nhs)；`app.nha` 由它编译生成。
+源代码为 [`app.ts`](app.ts)；`app.nha` 由它编译生成。
 请在 New Horizons Desktop 的「应用」页面安装。
 
 运算符参考与开销模型请参见[编写指南](../../docs/authoring.md)。

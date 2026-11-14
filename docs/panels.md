@@ -8,7 +8,7 @@ Monitor (`apps/sysmon`) is a panel.
 
 Both are written as JSON (`apps/<id>/readout.json` or `apps/<id>/panel.json`);
 the JSON is the source and what a PR reviews. `build-index` validates it and
-writes `app.nha` exactly as it does for a compiled `.nhs`. Neither carries
+writes `app.nha` exactly as it does for a compiled `app.ts`. Neither carries
 code. Both are installed on the device like any other package, so what a
 device has travels with the device, but they occupy only a registry entry —
 no slot, no budget, no dispatch; the firmware refuses to activate them

@@ -3,25 +3,25 @@
 // A validator that never rejects is worse than none: it teaches authors to
 // trust it and then hands them an opaque device error instead.
 
-import { lowerGraph, toBase64 } from "../lib/vm.mjs";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, test } from "node:test";
 
 import {
   MAX_PACKAGE_BYTES,
-  FEATURE_FIELDS,
-  MAX_NODES,
   PackageError,
-  SCALAR_OP_NS,
   canonicalBytes,
-  graphCostUs,
-  graphMemoryBytes,
-  nodeCostNs,
+  compileSource,
   validatePackage,
 } from "../lib/index.mjs";
-import { appsWith, clone, loadPackage } from "./helpers.mjs";
+import { encodeImage, fromBase64, toBase64 } from "../lib/vm.mjs";
+import { VM_OPS } from "../lib/vmset.mjs";
+import { APPS, appsWith, build, clone, onFrame } from "./helpers.mjs";
 
-const GOOD = loadPackage("heel_strike");
+/** @param {string} id */
+const compiled = (id) => compileSource(readFileSync(join(APPS, id, "app.ts"), "utf8")).package;
+const GOOD = compiled("heel_strike");
 
 /** @param {Record<string, unknown>} changes */
 function mutate(changes) {
@@ -43,38 +43,9 @@ function assertRejects(doc, prefix, options) {
   });
 }
 
-/**
- * @param {unknown[]} nodes
- * @param {string} prefix
- * @param {Record<string, unknown>} [manifest]
- * @param {object} [options]
- */
-/** Rebuilds a hand-edited package's image, as the compiler would. @param {Record<string, any>} doc */
-function relower(doc) {
-  doc.manifest.min_os = "v2.0.0";
-  doc.vm = toBase64(lowerGraph(doc));
-}
-
-function assertGraphRejects(nodes, prefix, manifest = {}, options = undefined) {
-  const doc = clone(GOOD);
-  doc.nodes = nodes;
-  Object.assign(doc.manifest, manifest);
-  assertRejects(doc, prefix, options);
-}
-
 describe("valid packages", () => {
-  test("seed apps all validate", () => {
-    for (const id of appsWith("app.nha")) assert.equal(validatePackage(loadPackage(id)).id, id);
-  });
-
-  test("features is expressible as a flow graph", () => {
-    // The acceptance criterion for the op set: if the native FeatureExtractor
-    // cannot be written as a graph, the op set is not complete enough.
-    const doc = loadPackage("features");
-    const report = validatePackage(doc);
-    const fields = new Set(doc.nodes.filter((n) => n.op === "feature_get").map((n) => n.field));
-    assert.deepEqual(fields, new Set(FEATURE_FIELDS));
-    assert.ok(report.nodes <= MAX_NODES);
+  test("every library app validates", () => {
+    for (const id of appsWith("app.ts")) assert.equal(validatePackage(compiled(id)).id, id);
   });
 });
 
@@ -107,6 +78,7 @@ describe("manifest rejection", () => {
     // The firmware reads "nodes" with a flat key scan, so a manifest field of
     // the same name could be found first.
     assertRejects(mutate({ nodes: 3 }), "manifest_key_shadows_package_key");
+    assertRejects(mutate({ vm: "x" }), "manifest_key_shadows_package_key:vm");
   });
 
   test("min_os is compared as a version, not as a string", () => {
@@ -115,108 +87,77 @@ describe("manifest rejection", () => {
   });
 });
 
-describe("graph rejection", () => {
-  test("empty graph", () => assertGraphRejects([], "empty_graph"));
-  test("too many nodes", () => assertGraphRejects(Array(25).fill({ op: "total" }), "too_many_nodes:25>24"));
-
-  test("a graph over 12 nodes may not claim firmware that holds only 12", () => {
-    assertGraphRejects(Array(13).fill({ op: "total" }), "min_os_too_low:declares_v1.2.3_needs_v1.3.0", { min_os: "v1.2.3" });
+describe("image rejection", () => {
+  test("a 2.0.0 package with a graph is refused with a hint", () => {
     const doc = clone(GOOD);
-    doc.nodes = Array(13).fill({ op: "total" });
-    relower(doc);
-    assert.equal(validatePackage(doc).nodes, 13);
-  });
-  test("unknown op", () => assertGraphRejects([{ op: "teleport" }], "unknown_op"));
-
-  test("forward references are impossible", () => {
-    assertGraphRejects([{ op: "threshold", in: 1, value: 1 }, { op: "total" }], "input_out_of_order");
+    doc.nodes = [{ op: "total" }];
+    assertRejects(doc, "nodes_not_supported:rebuild_with_sdk_3");
   });
 
-  test("self reference is impossible", () => {
-    assertGraphRejects([{ op: "total" }, { op: "threshold", in: 1, value: 1 }], "input_out_of_order");
+  test("a package without an image is refused", () => {
+    const doc = clone(GOOD);
+    delete doc.vm;
+    assertRejects(doc, "missing_vm");
+    doc.vm = "!!!";
+    assertRejects(doc, "invalid_vm");
   });
 
-  test("emit needs a name within the firmware buffer", () => {
-    assertGraphRejects([
-      { op: "total" }, { op: "threshold", in: 0, value: 1 }, { op: "emit", in: 1, event: "e".repeat(24) },
-    ], "event_name_too_long");
+  test("a corrupted image is refused through the verifier", () => {
+    const doc = clone(GOOD);
+    const bytes = fromBase64(doc.vm);
+    bytes[0] ^= 0xff;
+    doc.vm = toBase64(bytes);
+    assertRejects(doc, "invalid_vm:image_bad_magic");
   });
 
-  test("capabilities must cover what the graph does", () => {
-    assertGraphRejects([
-      { op: "total" }, { op: "threshold", in: 0, value: 1 }, { op: "emit", in: 1, event: "x" },
-    ], "capability_not_declared:emit_event", { capabilities: ["read_matrix"] });
+  test("symbols must fit the image's node table", () => {
+    const doc = clone(GOOD);
+    doc.symbols = [...doc.symbols, ...Array(40).fill({ name: "x", kind: "let", type: "number" })];
+    assertRejects(doc, "invalid_symbols");
   });
 
-  test("a node with several problems reports the same one it always did", () => {
-    // Where each op's capability is checked is part of the error contract:
-    // the event name before emit_event, the field before read_imu, the
-    // region before power.
-    const caps = { capabilities: ["read_matrix"] };
-    assertGraphRejects([
-      { op: "total" }, { op: "threshold", in: 0, value: 1 }, { op: "emit", in: 1, event: "" },
-    ], "missing_event_name", caps);
-    assertGraphRejects([{ op: "imu", field: "vibes" }], "unknown_imu_field", { ...caps, min_os: "v1.6.0" });
-    assertGraphRejects([{ op: "battery", rel: 1 }], "unexpected_field:battery.rel", { ...caps, min_os: "v1.6.0" });
-  });
-
-  test("feature_get must read a features node", () => {
-    assertGraphRejects([{ op: "total" }, { op: "feature_get", in: 0, field: "peak" }], "feature_get_input_must_be_features", { min_os: "v1.1.0" });
-  });
-
-  test("unknown feature field", () => {
-    assertGraphRejects([{ op: "features" }, { op: "feature_get", in: 0, field: "vibes" }], "unknown_feature_field", { min_os: "v1.1.0" });
-  });
-
-  test("min_os must admit the ops used", () => {
-    // A v1.1.0 op in a package that claims v1.0.0 would be accepted by the
-    // library and then rejected by the device as unknown_op.
-    assertGraphRejects([{ op: "features" }], "min_os_too_low", { min_os: "v1.0.0" });
-  });
-
-  test("windows are bounded", () => {
-    assertGraphRejects([{ op: "total" }, { op: "mean", in: 0, window: 5000 }], "invalid_window", { min_os: "v1.1.0" });
+  test("a dangerous capability needs the firmware that has it", () => {
+    const doc = build(onFrame(`store.append("log", matrix.total());`)).package;
+    validatePackage(doc);
+    doc.manifest.min_os = "v2.0.0";
+    assertRejects(doc, "min_os_too_low");
   });
 });
 
-// Each of these passed the Python validator and was then refused by the
-// device, after upload, with an error the author never saw locally.
-describe("device-side refusals caught locally", () => {
-  test("windows share one 128-float pool", () => {
-    assertGraphRejects([
-      { op: "total" }, { op: "mean", in: 0, window: 100 }, { op: "mean", in: 1, window: 100 },
-    ], "window_pool_exhausted:200>128", { min_os: "v1.1.0" });
+describe("budget", () => {
+  /** Straight-line code with `n` matrix sweeps of different levels. @param {number} n */
+  const sweeps = (n) => build(onFrame(Array.from({ length: n }, (_, i) => `emit("e${i}", matrix.activeCells(${i}));`).join("\n"))).package;
+
+  test("straight-line code over the device's budget is refused", () => {
+    const doc = sweeps(8);
+    const estimate = validatePackage(doc, null, { cellCount: 225 }).estimatedUs;
+    assert.ok(estimate > 0);
+    const tight = clone(doc);
+    tight.manifest.budget_us = estimate - 1;
+    assertRejects(tight, `over_budget:${estimate}us>${estimate - 1}us`);
   });
 
-  test("the LED palette is the firmware's", () => {
-    assertGraphRejects([
-      { op: "total" }, { op: "threshold", in: 0, value: 1 }, { op: "led", in: 1, rgb: "purple" },
-    ], "unknown_colour:purple", { min_os: "v1.1.0", capabilities: ["read_matrix", "drive_led"] });
+  test("a bigger matrix costs more", () => {
+    const doc = sweeps(4);
+    assert.ok(validatePackage(doc, null, { cellCount: 256 }).estimatedUs > validatePackage(doc, null, { cellCount: 16 }).estimatedUs);
   });
 
-  test("a debounce the device cannot store is refused", () => {
-    assertGraphRejects([
-      { op: "total" }, { op: "threshold", in: 0, value: 1 }, { op: "debounce", in: 1, ms: 70000 },
-    ], "invalid_debounce_ms");
+  test("code with a loop is not estimated; the device's fuel bounds it instead", () => {
+    const doc = build(onFrame(`for (let i = 0; i < 100; i++) emit("x", matrix.activeCells(5));`)).package;
+    const report = validatePackage(doc, null, { cellCount: 225 });
+    assert.equal(report.loopFree, false);
+    assert.equal(report.estimatedUs, 0);
   });
 
-  test("region indices must fit a byte", () => {
-    assertGraphRejects([{ op: "region_sum", r0: 0, c0: 0, r1: 300, c1: 1 }], "invalid_region");
-  });
-
-  test("a graph over the device's budget is refused", () => {
-    // Twelve features sweeps: 12 x 500ns x 256 cells = 1536us > 1500us.
-    const nodes = Array(12).fill({ op: "features" });
-    assertGraphRejects(nodes, "over_budget:1536us>1500us", { min_os: "v1.1.0" }, { cellCount: 256 });
-    // The same graph fits the default 225-cell board.
+  test("a hand-built image that never ends verifies, and is not estimated", () => {
     const doc = clone(GOOD);
-    doc.nodes = nodes;
-    relower(doc);
-    assert.equal(validatePackage(doc).estimatedUs, 1350);
-  });
-
-  test("a declared budget lowers the limit", () => {
-    assertRejects(mutate({ budget_us: 50 }), "over_budget:70us>50us");
+    doc.vm = toBase64(encodeImage({
+      code: Uint8Array.from([VM_OPS.jmp.code, 0xfd, 0xff, VM_OPS.end.code]),
+      consts: [], strings: [], functions: [{ pc: 0, base: 0, args: 0, locals: 0, rets: 0 }],
+      entries: { frame: 0 }, init: [], nodes: [], arena: 0, stack: 1,
+    }));
+    delete doc.symbols;
+    assert.equal(validatePackage(doc).loopFree, false);
   });
 });
 
@@ -225,27 +166,5 @@ describe("size", () => {
     const doc = clone(GOOD);
     doc.manifest.summary = "x".repeat(MAX_PACKAGE_BYTES + 1);
     assert.throws(() => validatePackage(doc, canonicalBytes(doc)), (error) => error instanceof PackageError && error.code.startsWith("package_too_large"));
-  });
-});
-
-describe("cost model", () => {
-  test("sweep cost scales with cells and scalars do not", () => {
-    const sweep = [{ op: "total" }];
-    const scalar = [{ op: "budget_load" }];
-    assert.ok(graphCostUs(sweep, 225) > graphCostUs(sweep, 16));
-    assert.equal(graphCostUs(scalar, 225), graphCostUs(scalar, 16));
-  });
-
-  test("gate is costed at its worst case", () => {
-    // Charging the average would understate the bound and make the install
-    // estimate a lie on the frames that matter.
-    const ungated = [{ op: "budget_load" }, { op: "total" }];
-    const gated = [...ungated, { op: "gate", in: [0, 1] }];
-    const cost = (/** @type {{op: string}[]} */ nodes) => nodes.reduce((sum, node) => sum + nodeCostNs(node, 225), 0);
-    assert.equal(cost(gated) - cost(ungated), SCALAR_OP_NS);
-  });
-
-  test("window memory is reserved up front", () => {
-    assert.equal(graphMemoryBytes([{ op: "total" }, { op: "mean", in: 0, window: 30 }]), 120);
   });
 });
