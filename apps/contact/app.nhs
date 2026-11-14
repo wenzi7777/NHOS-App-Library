@@ -1,7 +1,7 @@
 # Contact begin/end from how many cells are loaded at all.
 app contact {
   name    "Contact Area"
-  version 1.0.0
+  version 2.0.0
   author  wenzi7777
   summary "Emits contact from active cell count."
   category sensing

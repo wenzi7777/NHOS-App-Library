@@ -19,7 +19,7 @@ import {
   validatePackage,
 } from "../lib/index.mjs";
 import { resolveSpan } from "../lib/flowmath.mjs";
-import { HEADER, build, clone, flatFrames } from "./helpers.mjs";
+import { HEADER, build, clone, flatFrames, opsMinOs } from "./helpers.mjs";
 
 /** @param {string} body */
 const pkgOf = (body) => build(body).package;
@@ -172,7 +172,7 @@ describe("relative regions", () => {
   test("an absolute region compiles exactly as before", () => {
     const pkg = pkgOf("region heel = rows 8..14, cols 0..14\nsignal h = sum(heel)\nevent hit when h > 40\n");
     assert.deepEqual(pkg.nodes[0], { op: "region_sum", r0: 8, c0: 0, r1: 14, c1: 14 });
-    assert.equal(pkg.manifest.min_os, "v1.0.0");
+    assert.equal(opsMinOs(pkg), "v1.0.0");
   });
 
   test("rows and columns may use different units, one span may not", () => {
@@ -210,7 +210,7 @@ describe("the other sensors", () => {
   test("imu() needs read_imu, and holds without a sample", () => {
     const { package: pkg } = build("signal x = imu(ax)\nsignal t = imu(pitch)\nshow 0 \"X\" x\n");
     assert.ok(pkg.manifest.capabilities.includes("read_imu"));
-    assert.equal(pkg.manifest.min_os, "v1.6.0");
+    assert.equal(opsMinOs(pkg), "v1.6.0");
     const sim = new Simulator(pkg);
     sim.step({ ...levelFrames([0])[0], imu: [0.5, 0, 0.8660254, 0, 0, 0] });
     assert.equal(sim.nodeValues()[0].result, Math.fround(0.5));
@@ -266,7 +266,7 @@ describe("background running", () => {
     const source = HEADER.replace("}\n", "  background yes\n}\n") + "signal u = uptime()\nshow 0 \"Up\" u\n";
     const { package: pkg } = compileSource(source);
     assert.ok(pkg.manifest.capabilities.includes("tick"));
-    assert.equal(pkg.manifest.min_os, "v1.6.0");
+    assert.equal(opsMinOs(pkg), "v1.6.0");
   });
 
   test("ticks evaluate only while frames are absent, and matrix reads hold", () => {
@@ -297,7 +297,7 @@ describe("persisted counters", () => {
     assert.equal(counter.persist, 1);
     assert.ok(pkg.manifest.capabilities.includes("persist"));
     // counter is a v1.1.0 op, but a v1.5 device would drop the flag silently.
-    assert.equal(pkg.manifest.min_os, "v1.6.0");
+    assert.equal(opsMinOs(pkg), "v1.6.0");
   });
 
   test("only a counter can persist", () => {
@@ -318,7 +318,8 @@ describe("validation of the v1.6.0 fields", () => {
   const base = () => pkgOf("region r = rows 0%..50%, cols 0..3\nsignal a = sum(r)\nevent on when a > 1\nsignal n = counter(on) persist\nemit e value n on fall(on)\n");
 
   test("the compiled package validates", () => {
-    assert.equal(validatePackage(base()).minOs, "v1.6.0");
+    assert.equal(opsMinOs(base()), "v1.6.0");
+    assert.equal(validatePackage(base()).minOs, "v2.0.0");
   });
 
   test("a percentage over 100 is refused", () => {

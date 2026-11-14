@@ -4,7 +4,7 @@
 # above the Earth's 25-65 uT -- a contact-free switch.
 app compass {
   name    "Compass"
-  version 1.0.0
+  version 2.0.0
   author  wenzi7777
   summary "Heading and field strength; detects a nearby magnet."
   category sensing

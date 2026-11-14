@@ -3,7 +3,7 @@
 # step does not hide the ones after it.
 app step_peak {
   name    "Step Peak"
-  version 1.0.0
+  version 2.0.0
   author  wenzi7777
   summary "Peak cell and peak load of every step, as it ends."
   category biomechanics

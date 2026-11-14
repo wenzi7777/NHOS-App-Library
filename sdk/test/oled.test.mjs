@@ -19,7 +19,7 @@ import {
   oledBarGeometry,
   validatePackage,
 } from "../lib/index.mjs";
-import { build, clone, flatFrames } from "./helpers.mjs";
+import { build, clone, flatFrames, opsMinOs } from "./helpers.mjs";
 
 /** @param {string} body */
 const pkgOf = (body) => build(body).package;
@@ -43,7 +43,7 @@ describe("compiling show and bar", () => {
     const node = pkg.nodes.find((/** @type {any} */ n) => n.op === "oled_text");
     assert.deepEqual(node, { op: "oled_text", in: 0, row: 0, label: "Heel", digits: 1 });
     assert.deepEqual(pkg.manifest.capabilities, ["display", "read_matrix"]);
-    assert.equal(pkg.manifest.min_os, "v1.4.0");
+    assert.equal(opsMinOs(pkg), "v1.4.0");
     assert.ok(report.notes.some((note) => note.message.includes("'app'")));
   });
 
@@ -107,7 +107,8 @@ describe("validating OLED and button nodes", () => {
 
   test("the compiled package is accepted", () => {
     const report = validatePackage(base());
-    assert.equal(report.minOs, "v1.4.0");
+    // Its ops need v1.4.0; the VM image, v2.0.0.
+    assert.equal(report.minOs, "v2.0.0");
   });
 
   test("each capability must be declared", () => {

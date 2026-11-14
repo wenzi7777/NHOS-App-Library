@@ -58,6 +58,7 @@ import {
   panelset,
   readoutset,
 } from "../lib/index.mjs";
+import { VM_MAX_ARENA, VM_MAX_NODES } from "../lib/vmset.mjs";
 import { imuField, magField, resolveSpan } from "../lib/flowmath.mjs";
 import { CONTRACT_FILES, capabilityConstant, firmwareHeader } from "../lib/contract.mjs";
 import { APPS, FIRMWARE, appsWith } from "./helpers.mjs";
@@ -110,8 +111,8 @@ const compiler = present ? ["c++", "clang++", "g++"].find((name) => {
 }) : undefined;
 
 describe("cost model contract", { skip }, () => {
-  const flowH = present ? source("FlowApp.h") : "";
-  const flowCpp = present ? source("FlowApp.cpp") : "";
+  const vmH = present ? source("AppVm.h") : "";
+  const coreCpp = present ? source("VmCore.cpp") : "";
 
   test("the firmware's AppContract.h is generated from this opset", () => {
     // Op names, input counts, costs, kinds, capability bits, field names and
@@ -120,18 +121,18 @@ describe("cost model contract", { skip }, () => {
       "run `node sdk/bin/nhos.mjs gen-contract`");
   });
   test("the hard limits match", () => {
-    assert.equal(constant(flowH, "kMaxNodes"), MAX_NODES);
-    assert.equal(constant(flowH, "kMaxPackageBytes"), MAX_PACKAGE_BYTES);
+    // The image limits (code, arena, stack, nodes, ...) are AppContract.h's,
+    // compared above; these are the host's.
+    assert.equal(constant(vmH, "kMaxPackageBytes"), MAX_PACKAGE_BYTES);
     // The registry reads the whole file before it knows the kind, so its
     // limit is the one a readout or panel meets first.
     assert.equal(constant(source("AppRegistry.h"), "kMaxPackageBytes"), MAX_PACKAGE_BYTES);
-    // A window the library accepts but the device cannot allocate would be
-    // rejected only after upload, as invalid_window.
-    assert.equal(constant(flowH, "kMaxWindow"), MAX_WINDOW);
-    // ... and a set of windows that do not fit the shared pool, as
-    // window_pool_exhausted.
-    assert.equal(constant(flowH, "kWindowPool"), WINDOW_POOL);
-    assert.equal(constant(flowH, "kDefaultBudgetUs"), DEFAULT_BUDGET_US);
+    assert.equal(constant(vmH, "kDefaultBudgetUs"), DEFAULT_BUDGET_US);
+    // Every graph the compiler accepts has a node table the device can hold.
+    assert.ok(MAX_NODES <= VM_MAX_NODES);
+    // A window the library accepts fits the device's arena.
+    assert.ok(MAX_WINDOW + 3 <= VM_MAX_ARENA);
+    assert.ok(WINDOW_POOL <= VM_MAX_ARENA);
   });
 
   test("the governor's share matches", () => {
@@ -150,24 +151,21 @@ describe("cost model contract", { skip }, () => {
     assert.equal(constant(source("AppPackage.h"), "kIdLen") - 1, MAX_APP_ID);
   });
 
-  test("the firmware looks every name up in the generated tables", () => {
-    // Generating the tables is only half of it: a parser that kept its own
-    // if-chain would still drift. Each lookup has to go through them.
-    assert.match(body(flowCpp, "FlowOp FlowApp::opFromName"), /kFlowOps\[i\]\.name/);
-    assert.match(body(flowCpp, "bool FlowApp::isSweepOp"), /opInfo\(op\)\.sweep/);
-    assert.match(flowCpp, /bool isRegionOp\(FlowOp op\) \{ return opInfo\(op\)\.region; \}/);
-    assert.match(flowCpp, /indexOfName\(kFeatureFieldNames, fieldName\)/);
-    assert.match(flowCpp, /indexOfName\(kImuFieldNames, fieldName\)/);
-    assert.match(flowCpp, /indexOfName\(kMagFieldNames, fieldName\)/);
-    assert.match(flowCpp, /for \(const FlowColour& candidate : kFlowColours\)/);
-    assert.match(flowCpp, /const uint8_t needed = opInfo\(node\.op\)\.inputs;/);
-    assert.match(flowCpp, /if \(opInfo\(node\.op\)\.windowed\)/);
+  test("the firmware decodes and checks through the generated tables", () => {
+    // Generating the tables is only half of it: a verifier that kept its own
+    // switch of operand sizes or capabilities would still drift.
+    assert.match(coreCpp, /const VmOpInfo& info = kVmOps\[out\.opcode\];/);
+    assert.match(coreCpp, /kVmNatives\[op\]\.params/);
+    assert.match(coreCpp, /const uint16_t cap = kFlowOps\[op\]\.capability;/);
+    assert.match(coreCpp, /const uint16_t cap = kVmSyscalls\[insn\.a\]\.capability;/);
+    assert.match(coreCpp, /pops = kFlowOps\[insn\.a\]\.inputs;/);
     assert.match(body(source("AppPackage.cpp"), "uint16_t AppPackage::capabilityFromName"), /kAppCapabilityNames/);
   });
 
   test("the cost estimate uses each op's own cost", () => {
-    const estimate = body(flowCpp, "uint32_t FlowApp::estimateNodesUs");
-    assert.match(estimate, /info\.sweep \? static_cast<uint64_t>\(cellCount\) \* info\.nsPerCell : info\.nsFlat/);
+    // The C/JS conformance test (vm-native) compares the two estimates on
+    // every library app; this pins where the device's comes from.
+    assert.match(body(coreCpp, "bool vmVerify("), /info\.sweep \? static_cast<uint64_t>\(cellCount\) \* info\.nsPerCell : info\.nsFlat/);
   });
 });
 
@@ -207,7 +205,7 @@ describe("OLED contract", { skip }, () => {
     assert.equal(constant(display, "kOledWidthPx"), OLED_WIDTH_PX);
     assert.equal(constant(display, "kMaxOledLabel"), MAX_OLED_LABEL);
     assert.equal(constant(display, "kMaxOledDigits"), MAX_OLED_DIGITS);
-    assert.equal(constant(source("FlowApp.h"), "kMaxPendingPresses"), MAX_PENDING_PRESSES);
+    assert.equal(constant(source("AppVm.h"), "kMaxPendingPresses"), MAX_PENDING_PRESSES);
   });
 
   // The strongest form of the contract: the firmware's own formatting code,
@@ -389,14 +387,14 @@ describe("package contract", { skip }, () => {
     // validate.mjs refuses over_budget on the same terms; if the device ever
     // checks against something else, that rule has to move with it.
     const registry = source("AppRegistry.cpp");
-    assert.match(registry, /manifest\.declaredBudgetUs != 0 \? manifest\.declaredBudgetUs\s*:\s*FlowApp::kDefaultBudgetUs/);
+    assert.match(registry, /manifest\.declaredBudgetUs != 0 \? manifest\.declaredBudgetUs\s*:\s*AppVm::kDefaultBudgetUs/);
     assert.match(source("AppPackage.cpp"), /jsonExtractInt\(manifest, "budget_us"/);
   });
 });
 
 describe("v1.6.0 contract", { skip }, () => {
-  const flowH = present ? source("FlowApp.h") : "";
-  const flowCpp = present ? source("FlowApp.cpp") : "";
+  const flowH = present ? source("AppVm.h") : "";
+  const flowCpp = present ? source("AppVm.cpp") : "";
   const mathH = present ? source("FlowMath.h") : "";
 
   test("the region, tick and persist constants match", () => {
@@ -410,7 +408,9 @@ describe("v1.6.0 contract", { skip }, () => {
   test("a flow slot may hold every capability a package declares", () => {
     // A capability the slot's mask drops is granted by the library and
     // silently withheld by the device.
-    const allowed = body(flowCpp, "void FlowApp::applyPackageManifest");
+    const start = flowCpp.indexOf("constexpr uint16_t kSlotAllowedCaps");
+    assert.ok(start >= 0, "kSlotAllowedCaps not found");
+    const allowed = flowCpp.slice(start, flowCpp.indexOf(";", start));
     for (const name of Object.keys(CAPABILITIES)) {
       if (name !== "write_file") assert.ok(allowed.includes(capabilityConstant(name)), `${name} is masked off in a flow slot`);
     }

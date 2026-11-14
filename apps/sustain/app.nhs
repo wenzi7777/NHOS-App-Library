@@ -7,7 +7,7 @@
 # not.
 app sustain {
   name    "Sustained Load"
-  version 1.0.0
+  version 2.0.0
   author  wenzi7777
   summary "Times continuous loading; alerts after 20 minutes."
   category care

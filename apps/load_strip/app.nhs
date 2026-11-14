@@ -4,7 +4,7 @@
 # much.
 app load_strip {
   name    "Load Strip"
-  version 1.0.0
+  version 2.0.0
   author  wenzi7777
   summary "Total load as an LED meter; contact and overload pixels."
   category display

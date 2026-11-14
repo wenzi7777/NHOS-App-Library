@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { describe, test } from "node:test";
 
 import { CompileError, FEATURE_FIELDS, canonicalText, compileSource, validatePackage } from "../lib/index.mjs";
-import { APPS, appsWith, build } from "./helpers.mjs";
+import { APPS, appsWith, build, opsMinOs } from "./helpers.mjs";
 
 /** @param {Record<string, unknown>} node */
 const refsOf = (node) => (node.in === undefined ? [] : Array.isArray(node.in) ? node.in : [node.in]);
@@ -80,7 +80,7 @@ describe("cost report", () => {
     // graph that only used v1.0.0 operators.
     const { package: pkg } = build("signal c = active(3.0)\nevent e when c > 1\n");
     assert.ok(!pkg.nodes.some((n) => n.op === "const"));
-    assert.equal(pkg.manifest.min_os, "v1.0.0");
+    assert.equal(opsMinOs(pkg), "v1.0.0");
   });
 
   test("a graph over 12 nodes needs the firmware that holds 24", () => {
@@ -92,12 +92,12 @@ describe("cost report", () => {
       + "led green when heel_strike\n";
     const { package: pkg, report } = build(gait);
     assert.equal(report.nodes, 15);
-    assert.equal(pkg.manifest.min_os, "v1.3.0");
+    assert.equal(opsMinOs(pkg), "v1.3.0");
   });
 
   test("min_os is derived from the ops used", () => {
-    assert.equal(build("signal a = total()\nevent e when a > 1\n").package.manifest.min_os, "v1.0.0");
-    assert.equal(build("signal a = total()\nsignal b = mean(a, 10)\nevent e when b > 1\n").package.manifest.min_os, "v1.1.0");
+    assert.equal(opsMinOs(build("signal a = total()\nevent e when a > 1\n").package), "v1.0.0");
+    assert.equal(opsMinOs(build("signal a = total()\nsignal b = mean(a, 10)\nevent e when b > 1\n").package), "v1.1.0");
   });
 
   test("capabilities are derived, not declared", () => {

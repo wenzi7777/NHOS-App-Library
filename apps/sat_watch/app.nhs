@@ -7,7 +7,7 @@
 # under your own circuit's ceiling.
 app sat_watch {
   name    "Saturation Watch"
-  version 1.0.0
+  version 2.0.0
   author  wenzi7777
   summary "Flags cells reading at the readout ceiling while it happens."
   category research

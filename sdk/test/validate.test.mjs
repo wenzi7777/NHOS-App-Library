@@ -3,6 +3,7 @@
 // A validator that never rejects is worse than none: it teaches authors to
 // trust it and then hands them an opaque device error instead.
 
+import { lowerGraph, toBase64 } from "../lib/vm.mjs";
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 
@@ -48,6 +49,12 @@ function assertRejects(doc, prefix, options) {
  * @param {Record<string, unknown>} [manifest]
  * @param {object} [options]
  */
+/** Rebuilds a hand-edited package's image, as the compiler would. @param {Record<string, any>} doc */
+function relower(doc) {
+  doc.manifest.min_os = "v2.0.0";
+  doc.vm = toBase64(lowerGraph(doc));
+}
+
 function assertGraphRejects(nodes, prefix, manifest = {}, options = undefined) {
   const doc = clone(GOOD);
   doc.nodes = nodes;
@@ -103,8 +110,8 @@ describe("manifest rejection", () => {
   });
 
   test("min_os is compared as a version, not as a string", () => {
-    // As strings "1.10.0" < "1.9.0", which let a v1.10 package claim too low.
-    assert.equal(validatePackage(mutate({ min_os: "v1.10.0" })).id, "heel_strike");
+    // As strings "2.10.0" < "2.9.0", which would refuse a v2.10 package.
+    assert.equal(validatePackage(mutate({ min_os: "v2.10.0" })).id, "heel_strike");
   });
 });
 
@@ -116,7 +123,7 @@ describe("graph rejection", () => {
     assertGraphRejects(Array(13).fill({ op: "total" }), "min_os_too_low:declares_v1.2.3_needs_v1.3.0", { min_os: "v1.2.3" });
     const doc = clone(GOOD);
     doc.nodes = Array(13).fill({ op: "total" });
-    doc.manifest.min_os = "v1.3.0";
+    relower(doc);
     assert.equal(validatePackage(doc).nodes, 13);
   });
   test("unknown op", () => assertGraphRejects([{ op: "teleport" }], "unknown_op"));
@@ -204,7 +211,7 @@ describe("device-side refusals caught locally", () => {
     // The same graph fits the default 225-cell board.
     const doc = clone(GOOD);
     doc.nodes = nodes;
-    doc.manifest.min_os = "v1.1.0";
+    relower(doc);
     assert.equal(validatePackage(doc).estimatedUs, 1350);
   });
 

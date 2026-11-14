@@ -6,7 +6,7 @@
 # back out of that same sweep rather than sweeping again.
 app features {
   name    "Feature Extractor"
-  version 1.1.0
+  version 2.0.0
   author  wenzi7777
   summary "Total force, peak, contact area and centre of pressure."
   category sensing

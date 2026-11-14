@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "product": "NHOS App Library",
-  "generated_at": "2026-11-08T15:51:34Z",
+  "generated_at": "2026-11-14T13:15:58Z",
   "cell_count": 225,
   "apps": [
     {
@@ -16,7 +16,7 @@
         "ja": "電池残量・接続状態・オフライン時間。低残量を警告。",
         "zh-CN": "电量、连接状态与离线时长，低电量时提醒。"
       },
-      "version": "1.0.0",
+      "version": "2.0.0",
       "author": "wenzi7777",
       "license": "MPL-2.0",
       "category": "diagnostics",
@@ -31,15 +31,15 @@
         "tick"
       ],
       "kind": "flow",
-      "min_os": "v1.6.0",
+      "min_os": "v2.0.0",
       "nodes": 24,
       "estimated_us": 15,
       "memory_bytes": 0,
       "device_path": "apps/bat_view.nha",
       "package": {
-        "url": "https://raw.githubusercontent.com/wenzi7777/NHOS-App-Library/main/dist/bat_view/bat_view-1.0.0.nha",
-        "sha256": "386f80c0ed8ce8c8483a95a5c44f84a70b2bc95d03baa3060c3e8f87572fd210",
-        "size": 1172
+        "url": "https://raw.githubusercontent.com/wenzi7777/NHOS-App-Library/main/dist/bat_view/bat_view-2.0.0.nha",
+        "sha256": "2be444fcbb145a53102b4719fe6c389a91f401e5b8c49ca44a80e30d424547e9",
+        "size": 1852
       },
       "icon_url": "https://raw.githubusercontent.com/wenzi7777/NHOS-App-Library/main/apps/bat_view/icon.svg",
       "readme_url": {
@@ -60,7 +60,7 @@
         "ja": "方位と磁場強度を表示し、近くの磁石を検出します。",
         "zh-CN": "显示方位与磁场强度，检测附近的磁铁。"
       },
-      "version": "1.0.0",
+      "version": "2.0.0",
       "author": "wenzi7777",
       "license": "MPL-2.0",
       "category": "sensing",
@@ -73,15 +73,15 @@
         "tick"
       ],
       "kind": "flow",
-      "min_os": "v1.6.0",
+      "min_os": "v2.0.0",
       "nodes": 18,
       "estimated_us": 11,
       "memory_bytes": 0,
       "device_path": "apps/compass.nha",
       "package": {
-        "url": "https://raw.githubusercontent.com/wenzi7777/NHOS-App-Library/main/dist/compass/compass-1.0.0.nha",
-        "sha256": "f84471081488520ac908e5cc2cae5a6ce88e3778169d171b9632d55d19db1411",
-        "size": 1082
+        "url": "https://raw.githubusercontent.com/wenzi7777/NHOS-App-Library/main/dist/compass/compass-2.0.0.nha",
+        "sha256": "c24509b6f7d140df111f78ff9cda8938565257e4d02b61ee19b4173acd062664",
+        "size": 1690
       },
       "icon_url": "https://raw.githubusercontent.com/wenzi7777/NHOS-App-Library/main/apps/compass/icon.svg",
       "readme_url": {
@@ -102,7 +102,7 @@
         "ja": "ボタンを押すと番号付きマークをイベントログに記録します。",
         "zh-CN": "按下按钮即在事件日志中记录带编号的标记。"
       },
-      "version": "1.0.0",
+      "version": "2.0.0",
       "author": "wenzi7777",
       "license": "MPL-2.0",
       "category": "research",
@@ -113,15 +113,15 @@
         "read_matrix"
       ],
       "kind": "flow",
-      "min_os": "v1.6.0",
+      "min_os": "v2.0.0",
       "nodes": 11,
       "estimated_us": 7,
       "memory_bytes": 0,
       "device_path": "apps/mark.nha",
       "package": {
-        "url": "https://raw.githubusercontent.com/wenzi7777/NHOS-App-Library/main/dist/mark/mark-1.0.0.nha",
-        "sha256": "c3a1a0ebbac7aa17ce3c2d0db12404d1f875fc07d6722c00cc6e430d4098144a",
-        "size": 669
+        "url": "https://raw.githubusercontent.com/wenzi7777/NHOS-App-Library/main/dist/mark/mark-2.0.0.nha",
+        "sha256": "0c388932d117aa1654c1e251f6e04509e898ae8f2bc5f1729e7a35f21795d2ca",
+        "size": 1001
       },
       "icon_url": "https://raw.githubusercontent.com/wenzi7777/NHOS-App-Library/main/apps/mark/icon.svg",
       "readme_url": {
@@ -142,7 +142,7 @@
         "ja": "読み出し回路の上限に張り付いたセルをその場で知らせます。",
         "zh-CN": "实时提示读数达到读出电路上限的单元。"
       },
-      "version": "1.0.0",
+      "version": "2.0.0",
       "author": "wenzi7777",
       "license": "MPL-2.0",
       "category": "research",
@@ -154,15 +154,15 @@
         "read_matrix"
       ],
       "kind": "flow",
-      "min_os": "v1.6.0",
+      "min_os": "v2.0.0",
       "nodes": 16,
       "estimated_us": 144,
       "memory_bytes": 0,
       "device_path": "apps/sat_watch.nha",
       "package": {
-        "url": "https://raw.githubusercontent.com/wenzi7777/NHOS-App-Library/main/dist/sat_watch/sat_watch-1.0.0.nha",
-        "sha256": "020a7974c03791f0b7ab520e6e010b2751e8e0b53919e7af5ef43bca9ba3be4f",
-        "size": 987
+        "url": "https://raw.githubusercontent.com/wenzi7777/NHOS-App-Library/main/dist/sat_watch/sat_watch-2.0.0.nha",
+        "sha256": "64cde5ad4a0b8a8ab5e5a1cf562a88e5c94ccbeb875b10f679add0952ae35a8a",
+        "size": 1551
       },
       "icon_url": "https://raw.githubusercontent.com/wenzi7777/NHOS-App-Library/main/apps/sat_watch/icon.svg",
       "readme_url": {
@@ -253,7 +253,7 @@
         "ja": "押下回数を数え、各押下の保持時間を計測。ボタンでリセット。",
         "zh-CN": "统计按压次数并记录每次按住时长，按按钮清零。"
       },
-      "version": "1.0.0",
+      "version": "2.0.0",
       "author": "wenzi7777",
       "license": "MPL-2.0",
       "category": "rehab",
@@ -265,15 +265,15 @@
         "read_matrix"
       ],
       "kind": "flow",
-      "min_os": "v1.6.0",
+      "min_os": "v2.0.0",
       "nodes": 17,
       "estimated_us": 78,
       "memory_bytes": 0,
       "device_path": "apps/taps.nha",
       "package": {
-        "url": "https://raw.githubusercontent.com/wenzi7777/NHOS-App-Library/main/dist/taps/taps-1.0.0.nha",
-        "sha256": "11b62ac972a26db4d6a5f888484a3214e270b3a7650f04975005e0979618368a",
-        "size": 964
+        "url": "https://raw.githubusercontent.com/wenzi7777/NHOS-App-Library/main/dist/taps/taps-2.0.0.nha",
+        "sha256": "d63e9da151b2855999decb1ce9f2e0a85a650de247aba49dadb40efc6ede0ba8",
+        "size": 1512
       },
       "icon_url": "https://raw.githubusercontent.com/wenzi7777/NHOS-App-Library/main/apps/taps/icon.svg",
       "readme_url": {

@@ -19,7 +19,7 @@ import {
   renderExtLeds,
   validatePackage,
 } from "../lib/index.mjs";
-import { build, flatFrames } from "./helpers.mjs";
+import { build, flatFrames, opsMinOs } from "./helpers.mjs";
 
 /** @param {string} body */
 const pkgOf = (body) => build(body).package;
@@ -42,7 +42,7 @@ describe("compiling pixel and meter", () => {
     const node = pkg.nodes.find((/** @type {any} */ n) => n.op === "ext_pixel");
     assert.deepEqual(node, { op: "ext_pixel", in: 1, index: 4, rgb: "red" });
     assert.deepEqual(pkg.manifest.capabilities, ["drive_ext_led", "emit_event", "read_matrix"]);
-    assert.equal(pkg.manifest.min_os, "v1.5.0");
+    assert.equal(opsMinOs(pkg), "v1.5.0");
     assert.ok(report.notes.some((note) => note.message.includes("external LED strip")));
   });
 
