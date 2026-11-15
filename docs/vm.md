@@ -50,24 +50,30 @@ What replaces the flow graph's static cost bound is **resumable execution**:
 
 ### 3.1 The pool
 
-One static pool, `uint8_t gAppPool[10240]`, replaces `FlowApp flowApps[4]`.
-Each slot additionally keeps a fixed control block (≤ 128 B: pc, sp, fp,
-fuel, handler state, event queue, counters), so the total stays under the
-10,800 B it replaces.
+Firmware v2.1.0: one static pool of 8 KB (`AppPool`, `kPoolBytes` = 8192)
+holds every running app; there are no slots and no fixed number of apps. The
+pool itself is the limit. (v2.0.0 had four `AppVm` objects and a 4 KB pool for
+their images.)
 
-When a package is bound to a slot, its **image** is carved out of the pool
-first-fit:
+Activating an app carves one block out of the pool, first-fit:
 
 ```
+block = control block | image
+control block = AppVm (pc, sp, handler state, inbox, counters, load) -- 572 B
 image = code | constants | arena
 arena = globals | arrays | native state | rings | call frames | operand stack
 ```
 
-All sizes are fixed by the package and checked at install time. If the image
-does not fit in any free run of the pool, binding is refused with
-`app_pool_exhausted`; nothing is evicted. Unbinding frees the run; the pool
-is compacted (images moved down, base pointers updated) only while every slot
-is between handlers, which is the only time no `pc` is live.
+Storage buffers (the value table and the 256 B row buffer) are taken from the
+pool only for apps that declare `storage`.
+
+All sizes are fixed by the package: the SDK reports the whole block as
+`memoryBytes` (`memory_bytes` in the catalog and in `app_list_packages`), and
+the device takes it in full when the app starts, so a running app never runs
+out of memory. If the block does not fit in any free run, activation is
+refused with `app_pool_exhausted`; nothing is evicted. Deactivating frees the
+block; the pool is compacted (blocks moved down, base pointers updated) only
+while every app is between handlers, which is the only time no `pc` is live.
 
 ### 3.2 Values
 

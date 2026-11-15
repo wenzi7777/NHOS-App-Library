@@ -29,7 +29,7 @@ import {
   MAX_OLED_LABEL,
   MAX_PACKAGE_BYTES,
   MAX_PENDING_PRESSES,
-  MAX_SLOTS,
+  POOL_BYTES,
   MAX_WINDOW,
   OLED_COLS,
   OLED_ROWS,
@@ -137,7 +137,9 @@ describe("cost model contract", { skip }, () => {
 
   test("the governor's share matches", () => {
     assert.equal(constant(source("AppGovernor.h"), "kDefaultCeilingPermille"), GOVERNOR_CEILING_PERMILLE);
-    assert.equal(constant(source("AppRegistry.h"), "kMaxSlots"), MAX_SLOTS);
+    assert.equal(constant(source("AppVm.h"), "kPoolBytes"), POOL_BYTES);
+    // v2.1.0: no slots to count.
+    assert.doesNotMatch(source("AppRegistry.h"), /kMaxSlots/);
   });
 
   test("the pressure constants the features sweep uses match", () => {

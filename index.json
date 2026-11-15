@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "product": "NHOS App Library",
-  "generated_at": "2026-11-14T16:23:56Z",
+  "generated_at": "2026-11-15T13:37:47Z",
   "cell_count": 225,
   "apps": [
     {
@@ -34,7 +34,7 @@
       "min_os": "v2.1.0",
       "nodes": 3,
       "estimated_us": 12,
-      "memory_bytes": 476,
+      "memory_bytes": 1048,
       "device_path": "apps/bat_view.nha",
       "package": {
         "url": "https://raw.githubusercontent.com/wenzi7777/NHOS-App-Library/main/dist/bat_view/bat_view-3.0.0.nha",
@@ -76,7 +76,7 @@
       "min_os": "v2.1.0",
       "nodes": 4,
       "estimated_us": 13,
-      "memory_bytes": 504,
+      "memory_bytes": 1076,
       "device_path": "apps/compass.nha",
       "package": {
         "url": "https://raw.githubusercontent.com/wenzi7777/NHOS-App-Library/main/dist/compass/compass-3.0.0.nha",
@@ -116,7 +116,7 @@
       "min_os": "v2.1.0",
       "nodes": 3,
       "estimated_us": 7,
-      "memory_bytes": 264,
+      "memory_bytes": 836,
       "device_path": "apps/mark.nha",
       "package": {
         "url": "https://raw.githubusercontent.com/wenzi7777/NHOS-App-Library/main/dist/mark/mark-3.0.0.nha",
@@ -157,7 +157,7 @@
       "min_os": "v2.1.0",
       "nodes": 6,
       "estimated_us": 146,
-      "memory_bytes": 496,
+      "memory_bytes": 1068,
       "device_path": "apps/sat_watch.nha",
       "package": {
         "url": "https://raw.githubusercontent.com/wenzi7777/NHOS-App-Library/main/dist/sat_watch/sat_watch-3.0.0.nha",
@@ -268,7 +268,7 @@
       "min_os": "v2.1.0",
       "nodes": 6,
       "estimated_us": 79,
-      "memory_bytes": 472,
+      "memory_bytes": 1044,
       "device_path": "apps/taps.nha",
       "package": {
         "url": "https://raw.githubusercontent.com/wenzi7777/NHOS-App-Library/main/dist/taps/taps-3.0.0.nha",
