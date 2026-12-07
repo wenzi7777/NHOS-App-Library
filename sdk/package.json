@@ -1,6 +1,6 @@
 {
   "name": "@nhos/app-sdk",
-  "version": "3.0.0",
+  "version": "3.1.0",
   "description": "Compiler (app.ts to NHVM/1), validator and simulator for New Horizons OS apps. Zero dependencies; runs in Node and in the browser.",
   "type": "module",
   "license": "MPL-2.0",

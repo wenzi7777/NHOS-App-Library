@@ -271,7 +271,32 @@ export interface CompileReport {
   symbols: AppSymbol[];
 }
 
-export function compileSource(source: string, options?: { cellCount?: number }): { package: FlowPackage; report: CompileReport };
+/** pc -> source position: `[pc, line, col]`, ascending pc. An instruction belongs to the last entry at or before it. */
+export type LineMapEntry = [number, number, number];
+export interface CompileDebug {
+  lines: LineMapEntry[];
+}
+export function compileSource(source: string, options?: { cellCount?: number }): { package: FlowPackage; report: CompileReport; debug: CompileDebug };
+
+/** A saved line map (makeLineMap), tied to the package bytes by sha256; never inside the package. */
+export interface LineMapFile {
+  nhmap: 1;
+  app: string;
+  version: string;
+  source: string;
+  /** sha256 of the .nha bytes the map belongs to */
+  sha256: string;
+  lines: LineMapEntry[];
+}
+export const LINE_MAP_FORMAT: 1;
+export function sourcePosition(lines: readonly LineMapEntry[] | null | undefined, pc: number | null | undefined): { line: number; col: number } | null;
+export function makeLineMap(parts: { id: string; version: string; source: string; sha256: string; lines: LineMapEntry[] }): LineMapFile;
+/** the map's lines when it belongs to the package with `sha256`, else null */
+export function lineMapFor(doc: unknown, sha256: string): LineMapEntry[] | null;
+/** "app.ts:12:5", or "pc 123" when the map does not cover it */
+export function formatPc(source: string, lines: readonly LineMapEntry[] | null | undefined, pc: number | null | undefined): string;
+/** log() events the device keeps per app per second (the rest are dropped) */
+export const LOG_EVENTS_PER_SECOND: number;
 
 // --- validator -----------------------------------------------------------------
 
@@ -448,6 +473,10 @@ export class VmSimulator {
   readonly ticks: number;
   /** the fault that stopped the app (array_bounds, ...), null while it runs */
   readonly fault: string | null;
+  /** the pc the fault was raised at (the device's fault_pc), null while it runs */
+  readonly faultPc: number | null;
+  /** log() calls past LOG_EVENTS_PER_SECOND, not recorded as events */
+  readonly logsDropped: number;
   /** frames that arrived while a handler was suspended */
   readonly framesSkipped: number;
   readonly messagesDropped: number;

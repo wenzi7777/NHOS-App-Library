@@ -608,6 +608,25 @@ export class Assembler {
     /** @type {Map<number, number>} */
     this.labels = new Map();
     this.nextLabel = 0;
+    /** Source positions by code offset, for the debug line map. @type {[number, number, number][]} */
+    this.lines = [];
+  }
+
+  /**
+   * Says the code emitted from here on comes from `line`:`col` (1-based).
+   * Not part of the image: it feeds compileSource's `debug.lines`.
+   * @param {number|null|undefined} line @param {number|null|undefined} [col]
+   */
+  mark(line, col) {
+    if (!line) return;
+    const at = this.bytes.length;
+    const last = this.lines[this.lines.length - 1];
+    if (last && last[0] === at) {
+      last[1] = line;
+      last[2] = col ?? 0;
+    } else if (!last || last[1] !== line || last[2] !== (col ?? 0)) {
+      this.lines.push([at, line, col ?? 0]);
+    }
   }
 
   newLabel() {

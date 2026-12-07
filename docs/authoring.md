@@ -36,7 +36,7 @@ on("frame", () => {
 ```
 
 Every `app.ts` is a valid TypeScript file. [`sdk/types/nhos.d.ts`](../sdk/types/nhos.d.ts)
-declares the whole API, so an editor (VS Code, or the Desktop's App Studio)
+declares the whole API, so an editor (VS Code, or NH IDE in NH Studio and the Desktop)
 completes it and type-checks it; the reference comment at the top points the
 editor at it. The compiler accepts a subset of TypeScript and tells you, with a
 line and column, when you step outside it.
@@ -182,7 +182,7 @@ on("frame", () => {
 |---|---|---|
 | `emit(name, value)` | logs a value event | `emit_event` |
 | `event(name, on)` | logs `name` rise / fall whenever `on` changes | `emit_event` |
-| `log(label, value)` | a debug line in the device log | |
+| `log(label, value)` | a debug line in the device log; while the device's Developer option is on, also a `log` event (detail = label) that NH IDE shows, at most 10 a second per app | |
 | `led.set(color, on)` | the status LED shows `color` while `on` | `drive_led` |
 | `strip.pixel(i, color, on)` | external strip pixel `i` (0-8, constant) | `drive_ext_led` |
 | `strip.meter(value, lo, hi)` | the strip as a bar, green to red | `drive_ext_led` |
@@ -351,6 +351,10 @@ argument to a system call stops the app with a reason (`array_bounds`,
 `bad_syscall_arg`) shown in the Desktop's Apps panel. A
 constant index out of range is a compile error instead.
 
+The fault event carries the pc it happened at (`app_list` reports it as
+`fault_pc`). NH IDE and `simulate` show it as `app.ts:line:col`, from the line
+map the compiler makes beside the package (never inside it).
+
 ## Persisted counters
 
 ```ts
@@ -365,7 +369,7 @@ anything else that must survive, use `store`.
 
 ## Testing without a device
 
-The Desktop's App Studio replays a recording, or a live device's stream,
+NH IDE (in NH Studio and the Desktop) replays a recording, or a live device's stream,
 through the app, and shows the OLED, the LEDs, every object's value and the
 events as it goes. From the command line, `simulate` does the same against a
 recorded sample CSV:
@@ -393,6 +397,19 @@ The simulator computes in 32-bit float, as the ESP32 does, and runs the same
 bytecode the device does: `sdk/test/vm-native.test.mjs` builds the firmware's
 VM for the host and checks the two agree bit for bit on every library app and
 on hundreds of random programs.
+
+## Running on a device
+
+1. In the device's settings (NH Studio or the Desktop), turn on its
+   **Developer** option.
+2. In NH IDE, open the **Device** tab and choose **Run on device**: the app is
+   compiled, installed and turned on over the device's normal connection.
+
+While the Developer option is on, the app's `log()` calls arrive as `log`
+events (detail = the label, value = the number; at most 10 a second per app)
+alongside its other events; with it off, they only go to the device log. A
+fault shows as `app.ts:line:col`. An app that asks for a dangerous capability
+is installed only after you allow it.
 
 ## Writing in VS Code
 

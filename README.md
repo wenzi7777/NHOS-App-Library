@@ -42,7 +42,7 @@ sdk/                    the toolchain: plain JavaScript, no dependencies
                         build-index, check-versions)
 ```
 
-The same `sdk/lib` runs in the Desktop app's App Studio, which is the easiest
+The same `sdk/lib` runs in NH IDE (in NH Studio and the Desktop app), which is the easiest
 way to write an app: a TypeScript editor with live errors, a cost report, and
 a simulator that replays recordings or a live device. Everything below works
 without it.

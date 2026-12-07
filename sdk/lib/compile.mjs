@@ -835,6 +835,8 @@ class Compiler {
     /** @type {FnRecord|null} */
     this.fn = null;
     this.noted = new Set();
+    /** The statement or expression being compiled, for the line map. @type {[number, number]|null} */
+    this.position = null;
   }
 
   /** @param {string} reason @param {Node|Token} at */
@@ -1214,6 +1216,8 @@ class Compiler {
       record.locals += 1;
     }
     const asm = record.asm;
+    this.position = record.at && record.at.line ? [record.at.line, record.at.col ?? 0] : null;
+    if (this.position) asm.mark(this.position[0], this.position[1]);
     if (record.wrap !== undefined) {
       asm.op("call", record.wrap);
       record.calls.add(record.wrap);
@@ -1297,6 +1301,8 @@ class Compiler {
   statement(s) {
     const fn = /** @type {FnRecord} */ (this.fn);
     const asm = this.asm;
+    asm.mark(s.line, s.col);
+    this.position = [s.line, s.col ?? 0];
     switch (s.type) {
       case "Block":
         this.block(s);
@@ -1661,8 +1667,27 @@ class Compiler {
     return type;
   }
 
-  /** @param {Node} e @returns {ValueType} */
+  /**
+   * Compiles an expression, keeping the line map on it: code emitted for it
+   * maps to its position, and once a sub-expression is done, the rest maps
+   * back to this one (so the `add` after a call maps to the `+`, not the call).
+   * @param {Node} e @returns {ValueType}
+   */
   expr(e) {
+    const asm = this.asm;
+    const outer = this.position;
+    if (e.line) this.position = [e.line, e.col ?? 0];
+    asm.mark(this.position?.[0], this.position?.[1]);
+    try {
+      return this.exprAt(e);
+    } finally {
+      this.position = outer;
+      if (outer) asm.mark(outer[0], outer[1]);
+    }
+  }
+
+  /** @param {Node} e @returns {ValueType} */
+  exprAt(e) {
     const asm = this.asm;
     if (e.type === "Scratch") {
       // A value the compiler parked in a hidden local (see oled.text).
@@ -2311,9 +2336,14 @@ class Compiler {
     // Functions laid out in index order; each one's code is self-contained.
     /** @type {number[]} */
     const code = [];
+    /** pc -> source position, ascending pc (debug only, never in the package). @type {[number, number, number][]} */
+    const lines = [];
     const functions = this.functions.map((record) => {
       const bytes = record.asm.finish();
       const pc = code.length;
+      for (const [at, line, col] of record.asm.lines) {
+        if (at < bytes.length) lines.push([pc + at, line, col]);
+      }
       for (const b of bytes) code.push(b);
       const base = this.allocate(record.locals);
       return { pc, base, args: record.params.length, locals: record.locals, rets: record.returns === "void" || record.entry ? 0 : 1 };
@@ -2393,6 +2423,7 @@ class Compiler {
       verified,
       symbols,
       image,
+      lines,
     };
   }
 }
@@ -2454,16 +2485,24 @@ function calleeName(callee) {
  */
 
 /**
+ * What maps the image back to the source. Kept out of the package (whose 8 KB
+ * and published bytes are fixed); NH IDE keeps it in memory beside the package.
+ * @typedef {object} CompileDebug
+ * @property {[number, number, number][]} lines `[pc, line, col]`, ascending pc;
+ *   an instruction belongs to the last entry at or before its pc
+ */
+
+/**
  * Compile an app.ts source. Throws CompileError on the first error.
  * @param {string} source
  * @param {{cellCount?: number}} [options]
- * @returns {{package: Record<string, any>, report: CompileReport}}
+ * @returns {{package: Record<string, any>, report: CompileReport, debug: CompileDebug}}
  */
 export function compileSource(source, options = {}) {
   const cellCount = options.cellCount ?? DEFAULT_CELL_COUNT;
   const program = new Parser(tokenize(source)).parseProgram();
   const compiler = new Compiler(program);
-  const { pkg, image, symbols } = compiler.compile();
+  const { pkg, image, symbols, lines } = compiler.compile();
   const verified = verifyImage(image, { capabilities: pkg.manifest.capabilities, cellCount });
   /** @type {CompileReport} */
   const report = {
@@ -2481,5 +2520,5 @@ export function compileSource(source, options = {}) {
     notes: compiler.notes,
     symbols,
   };
-  return { package: pkg, report };
+  return { package: pkg, report, debug: { lines } };
 }

@@ -9,6 +9,10 @@
  * - Arithmetic is the image's own, in 32-bit float as on the ESP32 (vm.mjs).
  * - Events are recorded only when the package declares `emit_event`; LED
  *   changes are reported separately, since the device logs nothing for them.
+ *   The runtime's own events are recorded without it, as on the device:
+ *   `fault` (value = the faulting pc, which a line map turns into app.ts:line)
+ *   and `log` (detail = the text, value = the number; at most
+ *   LOG_EVENTS_PER_SECOND a second per app, the rest counted in `logsDropped`).
  * - `budget.load` / `budget.graceLeft` read whatever `setBudget()` last latched.
  * - `button.pressed()` is true for one run per `pressButton()`, with a false
  *   run between presses, and only with `button`. An app with an
@@ -54,6 +58,9 @@ import {
 const f32 = Math.fround;
 const ACTIVE = f32(PRESSURE_ACTIVE_THRESHOLD);
 const FULL_SCALE = f32(PRESSURE_FULL_SCALE);
+
+/** AppManager::kMaxLogEventsPerSecond: log() events kept per app per second. */
+export const LOG_EVENTS_PER_SECOND = 10;
 
 /**
  * @typedef {object} Frame
@@ -431,6 +438,11 @@ export class VmSimulator {
     this.framesSkipped = 0;
     /** @type {string|null} */
     this.fault = null;
+    /** The pc the fault was raised at (app_list's fault_pc), or null. @type {number|null} */
+    this.faultPc = null;
+    this.logWindowMs = 0;
+    this.logsInWindow = 0;
+    this.logsDropped = 0;
     this.handler = -1;
     this.started = false;
     this.stopped = false;
@@ -491,6 +503,35 @@ export class VmSimulator {
     if (!this.canEmit) return;
     this.seq += 1;
     this.events.push({ seq: this.seq, frameSeq: at.seq, timestampMs: at.timestampMs, app: this.appName, event, detail, value });
+  }
+
+  /**
+   * An event the runtime records itself, whatever the capabilities.
+   * @param {{seq: number, timestampMs: number}} at
+   * @param {string} event
+   * @param {string} detail
+   * @param {number|null} value
+   */
+  recordRuntime(at, event, detail, value) {
+    this.seq += 1;
+    this.events.push({ seq: this.seq, frameSeq: at.seq, timestampMs: at.timestampMs, app: this.appName, event, detail, value });
+  }
+
+  /**
+   * log(text, value): AppManager::logValue's rate limit, by frame time.
+   * @param {{seq: number, timestampMs: number}} at @param {string} text @param {number} value
+   */
+  recordLog(at, text, value) {
+    if (at.timestampMs - this.logWindowMs >= 1000 || at.timestampMs < this.logWindowMs) {
+      this.logWindowMs = at.timestampMs;
+      this.logsInWindow = 0;
+    }
+    if (this.logsInWindow >= LOG_EVENTS_PER_SECOND) {
+      this.logsDropped += 1;
+      return;
+    }
+    this.logsInWindow += 1;
+    this.recordRuntime(at, "log", text, f32(value));
   }
 
   /** @param {Iterable<Frame>} frames */
@@ -604,7 +645,7 @@ export class VmSimulator {
     const host = {
       emitEvent: (/** @type {string} */ name, /** @type {string} */ detail) => this.record(at, name, detail),
       emitValue: (/** @type {string} */ name, /** @type {number} */ value) => this.record(at, name, value.toFixed(3), value),
-      log: () => {},
+      log: (/** @type {string} */ text, /** @type {number} */ value) => this.recordLog(at, text, value),
       led: (/** @type {boolean} */ on, /** @type {readonly number[]} */ rgb, /** @type {number} */ state) => {
         if (!this.canDriveLed) return;
         const colour = on ? colourName(rgb) : "off";
@@ -620,7 +661,8 @@ export class VmSimulator {
     const outcome = machine.run(ctx, host, this.fuelLimit);
     if (outcome === RUN_FAULT) {
       this.fault = VM_FAULTS[machine.fault] ?? "fault";
-      this.record(at, "fault", this.fault);
+      this.faultPc = machine.pc;
+      this.recordRuntime(at, "fault", this.fault, machine.pc);
       this.device.release(this.appName);
     } else if (outcome === RUN_DONE) {
       this.currentMessage = null;

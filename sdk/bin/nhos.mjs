@@ -42,6 +42,7 @@ import {
   verifyImage,
 } from "../lib/index.mjs";
 import { CONTRACT_FILES, backendModule, firmwareHeader } from "../lib/contract.mjs";
+import { formatPc } from "../lib/linemap.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const APPS = join(ROOT, "apps");
@@ -109,9 +110,9 @@ const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
  * @param {{cellCount?: number}} [options]
  */
 function compileFile(path, options = {}) {
-  const { package: pkg, report } = compileSource(readFileSync(path, "utf8"), options);
+  const { package: pkg, report, debug } = compileSource(readFileSync(path, "utf8"), options);
   validatePackage(pkg, canonicalBytes(pkg), options);
-  return { pkg, report };
+  return { pkg, report, debug };
 }
 
 // --- compile ----------------------------------------------------------------
@@ -180,9 +181,9 @@ function cmdSimulate(argv) {
   const [packagePath, samplesPath] = positional;
   if (!packagePath || !samplesPath) throw new UsageError("simulate needs a package (.nha or .ts) and a samples CSV");
 
-  const pkg = packagePath.endsWith(".ts")
-    ? compileFile(packagePath).pkg
-    : JSON.parse(readFileSync(packagePath, "utf8"));
+  const compiled = packagePath.endsWith(".ts") ? compileFile(packagePath) : null;
+  const pkg = compiled ? compiled.pkg : JSON.parse(readFileSync(packagePath, "utf8"));
+  const lines = compiled ? compiled.debug.lines : null;
   const frames = parseSamplesCsv(readFileSync(samplesPath, "utf8"), {
     rows: intOption(options.rows), cols: intOption(options.cols),
   });
@@ -218,7 +219,8 @@ function cmdSimulate(argv) {
   console.log(`frames: ${frames.length} (${rows}x${cols})   events: ${simulator.events.length}   led changes: ${simulator.ledChanges.length}`);
   for (const event of simulator.events) {
     const value = event.value === null ? "" : ` value=${event.value.toFixed(3)}`;
-    console.log(`  #${String(event.seq).padEnd(4)} f${String(event.frameSeq).padEnd(8)} ${event.app}.${event.event} ${event.detail}${value}`);
+    const where = event.event === "fault" ? ` at ${formatPc(basename(packagePath), lines, event.value)}` : value;
+    console.log(`  #${String(event.seq).padEnd(4)} f${String(event.frameSeq).padEnd(8)} ${event.app}.${event.event} ${event.detail}${where}`);
   }
 
   if (simulator.canDisplay) {

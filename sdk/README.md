@@ -46,6 +46,14 @@ for (const frame of parseSamplesCsv(csv, { rows: 14, cols: 14 })) sim.step(frame
 - `validatePackage` refuses what the device would refuse after upload, and
   `DANGEROUS_CAPABILITIES` lists what an install must ask the operator for.
 - The simulator computes in float32 (`Math.fround`), as the ESP32 does.
+  Like the device, it records `log(text, value)` as a `log` event (at most
+  10 a second per app; `logsDropped` counts the rest) and a fault as a `fault`
+  event whose value is the faulting pc (`faultPc`), with or without
+  `emit_event`.
+- `compileSource` also returns `debug.lines` (`[[pc, line, col], ...]`, never
+  in the package); `sourcePosition(lines, pc)` / `formatPc(source, lines, pc)`
+  (`lib/linemap.mjs`) map a fault's pc back to the source, as NH IDE and
+  `simulate` show it.
 - `lib/flowmath.mjs` holds the region and angle arithmetic the firmware's
   `FlowMath.cpp` shares; the contract test compiles that file and compares
   them value for value.
