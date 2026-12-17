@@ -13,9 +13,9 @@ parity test showed both produced the same packages and the same events.
 Node 18 or newer, nothing to install:
 
 ```
-node sdk/bin/nhos.mjs compile  [app.ts ...] [--write] [--cells N]
+node sdk/bin/nhos.mjs compile  [app.ts|x.nhapp ...] [--write] [--cells N]
 node sdk/bin/nhos.mjs validate [app.nha ...] [--cells N]
-node sdk/bin/nhos.mjs simulate <app.nha|app.ts> <samples.csv> [--rows R --cols C]
+node sdk/bin/nhos.mjs simulate <app.nha|app.ts|x.nhapp> <samples.csv> [--rows R --cols C]
                                [--events out.events.csv] [--compare recorded.events.csv] [--budget]
 node sdk/bin/nhos.mjs build-index [--check]
 node sdk/bin/nhos.mjs check-versions [--base origin/main]
@@ -24,6 +24,11 @@ node sdk/bin/nhos.mjs gen-contract
 
 `simulate --compare` lines a simulated run up against the `.events.csv` the
 Desktop recorded next to the same samples, by `frame_seq`.
+
+A `.nhapp` is one app's source in a single file, the way NH Studio saves it
+and opens it on double-click: the text of an `app.ts`, or a readout / panel
+JSON. `compile` takes it like an `app.ts`; `--write` puts `x.nha` beside
+`x.nhapp`.
 
 ## Library
 

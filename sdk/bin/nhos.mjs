@@ -3,9 +3,9 @@
 /**
  * nhos -- the NHOS App Library command line.
  *
- *   node sdk/bin/nhos.mjs compile  [app.ts ...] [--write] [--cells N]
+ *   node sdk/bin/nhos.mjs compile  [app.ts|x.nhapp ...] [--write] [--cells N]
  *   node sdk/bin/nhos.mjs validate [app.nha ...] [--cells N]
- *   node sdk/bin/nhos.mjs simulate <app.nha|app.ts> <samples.csv> [--rows R --cols C]
+ *   node sdk/bin/nhos.mjs simulate <app.nha|app.ts|x.nhapp> <samples.csv> [--rows R --cols C]
  *                                  [--events out.events.csv] [--compare recorded.events.csv] [--budget]
  *                                  [--press ms,ms,...]
  *   node sdk/bin/nhos.mjs build-index [--check]
@@ -13,6 +13,8 @@
  *   node sdk/bin/nhos.mjs gen-contract [--firmware DIR] [--backend DIR] [--check]
  *
  * With no paths, compile and validate cover every app under apps/.
+ * A .nhapp is one app's source as a single file (what NH Studio saves and
+ * opens on double-click): an app.ts flow, or a readout / panel JSON.
  * Everything here is file handling; the logic is in ../lib and is the same
  * code the Desktop's SDK page runs in the browser.
  */
@@ -115,6 +117,26 @@ function compileFile(path, options = {}) {
   return { pkg, report, debug };
 }
 
+/** @param {string} path */
+const isNhapp = (path) => path.toLowerCase().endsWith(".nhapp");
+
+/**
+ * A .nhapp holding a readout / panel JSON: that document (it is its own
+ * package), else null for a flow source.
+ * @param {string} path
+ */
+function nhappView(path) {
+  try {
+    const doc = JSON.parse(readFileSync(path, "utf8"));
+    return doc && (doc.kind === "readout" || doc.kind === "panel") ? doc : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Where --write puts the package: app.nha beside an app.ts, x.nha beside an x.nhapp. @param {string} path */
+const packagePathFor = (path) => (isNhapp(path) ? path.replace(/\.nhapp$/i, ".nha") : join(dirname(path), "app.nha"));
+
 // --- compile ----------------------------------------------------------------
 
 /** @param {string[]} argv */
@@ -124,6 +146,20 @@ function cmdCompile(argv) {
   const paths = positional.length ? positional : appFiles("app.ts");
   let failed = 0;
   for (const path of paths) {
+    const view = isNhapp(path) ? nhappView(path) : null;
+    if (view) {
+      try {
+        const raw = canonicalBytes(view);
+        const report = validatePackage(view, raw, { cellCount });
+        if (options.write) writeFileSync(packagePathFor(path), raw);
+        console.log(`  ok ${shown(path)}: ${view.kind} ${report.id} v${report.version}, ${report.size}B, needs ${report.minOs}`);
+      } catch (error) {
+        if (!(error instanceof PackageError)) throw error;
+        console.log(`FAIL ${shown(path)}: ${error.code}`);
+        failed += 1;
+      }
+      continue;
+    }
     let result;
     try {
       result = compileFile(path, { cellCount });
@@ -135,7 +171,7 @@ function cmdCompile(argv) {
       continue;
     }
     const { pkg, report } = result;
-    if (options.write) writeFileSync(join(dirname(path), "app.nha"), canonicalBytes(pkg));
+    if (options.write) writeFileSync(packagePathFor(path), canonicalBytes(pkg));
     const cost = report.estimatedUs === null ? "time-sliced (loops)" : `~${report.estimatedUs}us`;
     console.log(`  ok ${shown(path)}: ${report.codeBytes}B code, ${report.poolBytes}B RAM, ${cost}, needs ${report.minOs}`
       + (report.dangerous.length ? `, asks for ${report.dangerous.join(", ")}` : ""));
@@ -179,9 +215,9 @@ function cmdSimulate(argv) {
     rows: "value", cols: "value", events: "value", compare: "value", budget: "flag", press: "value",
   });
   const [packagePath, samplesPath] = positional;
-  if (!packagePath || !samplesPath) throw new UsageError("simulate needs a package (.nha or .ts) and a samples CSV");
+  if (!packagePath || !samplesPath) throw new UsageError("simulate needs a package (.nha, .ts or .nhapp) and a samples CSV");
 
-  const compiled = packagePath.endsWith(".ts") ? compileFile(packagePath) : null;
+  const compiled = packagePath.endsWith(".ts") || (isNhapp(packagePath) && !nhappView(packagePath)) ? compileFile(packagePath) : null;
   const pkg = compiled ? compiled.pkg : JSON.parse(readFileSync(packagePath, "utf8"));
   const lines = compiled ? compiled.debug.lines : null;
   const frames = parseSamplesCsv(readFileSync(samplesPath, "utf8"), {
@@ -532,9 +568,9 @@ const COMMANDS = {
   "gen-contract": cmdGenContract,
 };
 
-const USAGE = `  node sdk/bin/nhos.mjs compile  [app.ts ...] [--write] [--cells N]
+const USAGE = `  node sdk/bin/nhos.mjs compile  [app.ts|x.nhapp ...] [--write] [--cells N]
   node sdk/bin/nhos.mjs validate [app.nha ...] [--cells N]
-  node sdk/bin/nhos.mjs simulate <app.nha|app.ts> <samples.csv> [--rows R --cols C]
+  node sdk/bin/nhos.mjs simulate <app.nha|app.ts|x.nhapp> <samples.csv> [--rows R --cols C]
                                  [--events out.events.csv] [--compare recorded.events.csv] [--budget]
                                  [--press ms,ms,...]
   node sdk/bin/nhos.mjs build-index [--check]
