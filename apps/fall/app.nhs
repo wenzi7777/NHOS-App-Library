@@ -1,0 +1,40 @@
+export const manifest = {
+  id: "fall",
+  name: { en: "Fall Detector", ja: "転倒検知", "zh-CN": "跌倒检测" },
+  version: "3.0.0",
+  author: "wenzi7777",
+  summary: {
+    en: "Impact followed by stillness raises a fall alert.",
+    ja: "衝撃の後に静止が続くと転倒として警告します。",
+    "zh-CN": "冲击后保持静止即发出跌倒警报。",
+  },
+  category: "care",
+  icon: "alert",
+  license: "MPL-2.0",
+  listed: false,
+};
+
+// Fall: an impact, then lying still within 7 s of it for at least 2 s.
+const impacting = new Threshold(2.5);
+const spinning = new Threshold(15);
+const still = new Duration();
+const lastHit = new PeakSince();
+const falling = new Threshold(0.05);
+
+function update(): void {
+  const impact = impacting.update(imu.accMag);
+  event("impact", impact);
+  const moving = spinning.update(imu.gyroMag);
+  event("moving", moving);
+  const stillS = still.update(!moving) / 1000;
+  const t = uptime();
+  const hitAt = lastHit.update(impact ? t : -1000000000, impact);
+  const since = t - hitAt;
+  const fallen = falling.update(Math.min(7 - since, stillS - 2));
+  event("fallen", fallen);
+  led.set(Color.Red, fallen);
+  strip.pixel(8, Color.Red, fallen);
+}
+
+on("frame", update);
+on("idle", update);

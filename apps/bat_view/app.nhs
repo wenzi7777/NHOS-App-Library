@@ -1,0 +1,38 @@
+export const manifest = {
+  id: "bat_view",
+  name: { en: "Battery & Link", ja: "バッテリーと接続", "zh-CN": "电量与连接" },
+  version: "3.0.0",
+  author: "wenzi7777",
+  summary: {
+    en: "Battery level, link state and time offline; low alert.",
+    ja: "電池残量・接続状態・オフライン時間。低残量を警告。",
+    "zh-CN": "电量、连接状态与离线时长，低电量时提醒。",
+  },
+  category: "diagnostics",
+  icon: "battery",
+  license: "MPL-2.0",
+};
+
+// Battery level, link state and how long the device has been offline, also
+// while nothing streams (the idle handler). Low battery lights the LEDs.
+const offline = new Duration();
+const lowLevel = new Threshold(0.01);
+const low = new Debounce(5000);
+
+function update(): void {
+  const pct = battery();
+  const online = linked();
+  const offlineS = offline.update(!online) / 1000;
+  const isLow = low.update(lowLevel.update(Math.min(15 - pct, pct - 0.5)));
+  event("low", isLow);
+  if (low.rose) emit("low_battery", pct);
+  led.set(Color.Red, isLow);
+  strip.pixel(8, Color.Red, isLow);
+  strip.pixel(0, Color.Green, online);
+  oled.text(0, "Batt %", pct);
+  oled.text(1, "Offline s", offlineS);
+  oled.text(2, "Up h", uptime() / 3600, 2);
+}
+
+on("frame", update);
+on("idle", update);

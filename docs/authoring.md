@@ -2,14 +2,13 @@
 
 ## What an app is
 
-An app is a TypeScript file, `app.ts`, that the App SDK compiles to bytecode
+An app is one file, `app.nhs` -- a subset of TypeScript under its own
+extension -- that the App SDK compiles to bytecode
 for the device's app VM ([vm.md](vm.md)). It reacts to events -- a frame from
 the pressure matrix, a tick, a press of the action button, a message from
 another app -- and reads sensors, keeps state, and shows or logs what it finds.
 
 ```ts
-/// <reference path="../../sdk/types/nhos.d.ts" />
-
 export const manifest = {
   id: "taps",
   name: "Tap Counter",
@@ -18,7 +17,7 @@ export const manifest = {
   summary: "Counts presses and times each hold; button resets.",
   category: "rehab",
   icon: "touch",
-} as const;
+};
 
 const press = new Debounce(20);           // state: created once, at the top level
 const taps = new Counter({ persist: true });
@@ -35,11 +34,10 @@ on("frame", () => {
 });
 ```
 
-Every `app.ts` is a valid TypeScript file. [`sdk/types/nhos.d.ts`](../sdk/types/nhos.d.ts)
-declares the whole API, so an editor (VS Code, or NH IDE in NH Studio and the Desktop)
-completes it and type-checks it; the reference comment at the top points the
-editor at it. The compiler accepts a subset of TypeScript and tells you, with a
-line and column, when you step outside it.
+Every `app.nhs` is valid TypeScript. [`sdk/types/nhos.d.ts`](../sdk/types/nhos.d.ts)
+declares the whole API, and NH IDE (in NH Studio and the Desktop) completes
+and explains it from there. The compiler accepts a subset of TypeScript and
+tells you, with a line and column, when you step outside it.
 
 The device runs every handler to completion when it can, and suspends it when
 its share of the CPU is spent (see [Budgets](#budgets)), so a loop cannot stall
@@ -61,7 +59,7 @@ a store key or file, a message topic.
 
 | Form | What it is |
 |---|---|
-| `export const manifest = { ... }` | The app's id, name, version, author, summary and optional category, icon, `budget_us` and `burst`. Capabilities and `min_os` are computed; do not write them. |
+| `export const manifest = { ... }` | The app's id, name, version, author, summary and optional category, icon, `budget_us` and `burst`. Capabilities and `min_os` are computed; do not write them. `name` and `summary` may be one text per locale (`{ en: "...", ja: "...", "zh-CN": "..." }`; the device shows `en`), and the App Library's catalog fields live here too: `license`, `listed`, `homepage`, `screenshots` (never sent to the device). |
 | `let x = 0;` / `const k = 2.5;` | A global number or boolean, initialised to a constant. Globals keep their value between runs. To compute a starting value, assign it in `on("start", ...)`. |
 | `const buf = new Float32Array(16);` | A fixed array of numbers, zeroed at start. |
 | `const t = new Threshold(400, 50);` | A stateful object ([below](#stateful-objects)). |
@@ -352,7 +350,7 @@ argument to a system call stops the app with a reason (`array_bounds`,
 constant index out of range is a compile error instead.
 
 The fault event carries the pc it happened at (`app_list` reports it as
-`fault_pc`). NH IDE and `simulate` show it as `app.ts:line:col`, from the line
+`fault_pc`). NH IDE and `simulate` show it as `app.nhs:line:col`, from the line
 map the compiler makes beside the package (never inside it).
 
 ## Persisted counters
@@ -375,7 +373,7 @@ events as it goes. From the command line, `simulate` does the same against a
 recorded sample CSV:
 
 ```
-node sdk/bin/nhos.mjs simulate apps/heel_strike/app.ts session.csv \
+node sdk/bin/nhos.mjs simulate apps/heel_strike/app.nhs session.csv \
     --rows 15 --cols 15 --events simulated.events.csv --compare session.events.csv
 ```
 
@@ -408,15 +406,12 @@ on hundreds of random programs.
 While the Developer option is on, the app's `log()` calls arrive as `log`
 events (detail = the label, value = the number; at most 10 a second per app)
 alongside its other events; with it off, they only go to the device log. A
-fault shows as `app.ts:line:col`. An app that asks for a dangerous capability
+fault shows as `app.nhs:line:col`. An app that asks for a dangerous capability
 is installed only after you allow it.
 
-## Writing in VS Code
+## Writing in another editor
 
-```
-npx tsc -p sdk/types/tsconfig.json
-```
-
-type-checks every library app and example against `nhos.d.ts`. For your own
-app, keep the reference comment at the top of `app.ts` pointing at a copy of
-`nhos.d.ts`.
+An `.nhs` file is TypeScript, so any editor can highlight it as TypeScript
+(in VS Code, `"files.associations": { "*.nhs": "typescript" }`) and complete
+it against a copy of [`sdk/types/nhos.d.ts`](../sdk/types/nhos.d.ts). The
+SDK's own test checks every library app and example against it.

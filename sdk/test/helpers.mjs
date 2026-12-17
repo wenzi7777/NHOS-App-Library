@@ -2,7 +2,7 @@ import { readFileSync, readdirSync, existsSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { compileSource } from "../lib/index.mjs";
+import { compileSource, sourceKind } from "../lib/index.mjs";
 
 export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
 export const APPS = join(ROOT, "apps");
@@ -12,7 +12,7 @@ export const HEADER = `export const manifest = { id: "demo", name: "Demo", versi
 `;
 
 /**
- * Compiles an app.ts body under a test manifest.
+ * Compiles an app.nhs body under a test manifest.
  * @param {string} body
  * @param {{cellCount?: number}} [options]
  */
@@ -71,7 +71,7 @@ export function rng(seed) {
 }
 
 /**
- * A random app.ts the compiler accepts: stateful objects, arrays, functions,
+ * A random app.nhs the compiler accepts: stateful objects, arrays, functions,
  * loops, short-circuits and every output, spread over several handlers. Only
  * the v2.0.0 host calls (no store/ipc/device/io) so the firmware harness can
  * run it.
@@ -238,4 +238,14 @@ export function randomProgram(random, { handlers = ["frame", "tick", "idle", "bu
   const chosen = handlers.filter((h) => h === "frame" || random() < 0.4);
   for (const h of chosen) lines.push(`on("${h}", () => {`, ...statements(0, [], "  ", false), "});");
   return `${lines.join("\n")}\n`;
+}
+
+/** The library apps written as flows (the rest are readouts and panels). */
+export function flowApps() {
+  return appsWith("app.nhs").filter((id) => sourceKind(appSource(id)) === "flow");
+}
+
+/** @param {string} id */
+export function appSource(id) {
+  return readFileSync(join(APPS, id, "app.nhs"), "utf8");
 }

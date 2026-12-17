@@ -23,7 +23,7 @@ jobs:
       - name: Check out the device firmware beside this repo
         run: git clone --depth 1 https://github.com/wenzi7777/New-Horizons-OS.git ../NewHorizonsOS-OTA
 
-      # sdk/test/types.test.mjs type-checks every app.ts against nhos.d.ts.
+      # sdk/test/types.test.mjs type-checks every app.nhs (as a .ts copy) against nhos.d.ts.
       - name: Install the TypeScript compiler
         run: npm install -g typescript@5.9.3
 

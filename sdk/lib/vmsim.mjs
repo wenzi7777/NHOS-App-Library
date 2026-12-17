@@ -10,7 +10,7 @@
  * - Events are recorded only when the package declares `emit_event`; LED
  *   changes are reported separately, since the device logs nothing for them.
  *   The runtime's own events are recorded without it, as on the device:
- *   `fault` (value = the faulting pc, which a line map turns into app.ts:line)
+ *   `fault` (value = the faulting pc, which a line map turns into app.nhs:line)
  *   and `log` (detail = the text, value = the number; at most
  *   LOG_EVENTS_PER_SECOND a second per app, the rest counted in `logsDropped`).
  * - `budget.load` / `budget.graceLeft` read whatever `setBudget()` last latched.

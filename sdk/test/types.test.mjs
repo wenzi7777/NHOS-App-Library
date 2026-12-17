@@ -1,12 +1,16 @@
-// Every library app and example is valid TypeScript against nhos.d.ts, so an
-// editor's type checking agrees with the compiler. Skipped without `tsc`.
+// Every library app and example is valid TypeScript against nhos.d.ts (an
+// .nhs file is TypeScript under its own extension), so the API NH IDE
+// completes agrees with the compiler. Skipped without `tsc`, which only reads
+// .ts: the sources are checked as .ts copies.
 
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { copyFileSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, test } from "node:test";
 
-import { ROOT } from "./helpers.mjs";
+import { APPS, ROOT, appsWith } from "./helpers.mjs";
 
 const tsc = process.env.TSC ?? "tsc";
 const available = (() => {
@@ -19,11 +23,24 @@ const available = (() => {
 })();
 
 describe("nhos.d.ts", { skip: available ? false : "no tsc on the path (set TSC)" }, () => {
-  test("every app.ts and example type-checks", () => {
+  test("every app.nhs and example type-checks", () => {
+    const dir = mkdtempSync(join(tmpdir(), "nhos-types-"));
     try {
-      execFileSync(tsc, ["-p", join(ROOT, "sdk", "types", "tsconfig.json")], { stdio: "pipe" });
+      for (const id of appsWith("app.nhs")) copyFileSync(join(APPS, id, "app.nhs"), join(dir, `app_${id}.ts`));
+      const examples = join(ROOT, "sdk", "examples");
+      for (const name of readdirSync(examples).filter((f) => f.endsWith(".nhs"))) {
+        copyFileSync(join(examples, name), join(dir, `example_${name.replace(/\.nhs$/, ".ts")}`));
+      }
+      writeFileSync(join(dir, "tsconfig.json"), JSON.stringify({
+        extends: join(ROOT, "sdk", "types", "tsconfig.json"),
+        files: [join(ROOT, "sdk", "types", "nhos.d.ts")],
+        include: [join(dir, "*.ts")],
+      }));
+      execFileSync(tsc, ["-p", join(dir, "tsconfig.json")], { stdio: "pipe" });
     } catch (error) {
       assert.fail(/** @type {any} */ (error).stdout?.toString() || String(error));
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
     }
   });
 

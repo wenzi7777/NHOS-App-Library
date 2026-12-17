@@ -8,7 +8,7 @@
 
 **必要環境:** New Horizons OS v1.6.0 と OLED（v1.0.F / v1.5.F）。デバイスの OLED ページを `app` に設定しておく必要があります。
 
-ソースは [`app.ts`](app.ts) で、`app.nha` はそこからコンパイルされます。
+ソースは [`app.nhs`](app.nhs) で、`app.nha` はそこからコンパイルされます。
 New Horizons Desktop の「アプリ」ページからインストールしてください。
 
 op リファレンスとコストモデルについては、[作成ガイド](../../docs/authoring.md)を参照してください。

@@ -10,7 +10,7 @@
  */
 
 import { canonicalBytes } from "./canonical.mjs";
-import { CompileError, compileSource } from "./compile.mjs";
+import { CompileError, compileSource, compileView, sourceKind } from "./compile.mjs";
 import { TYPICAL_RUNNING_APPS, appShareUs } from "./opset.mjs";
 import { PackageError, validatePackage } from "./validate.mjs";
 
@@ -51,7 +51,7 @@ function diagnostic(fields) {
 const WARN_FPS = 120;
 
 /**
- * Analyse an app.ts source.
+ * Analyse a flow app.nhs.
  * @param {string} source
  * @param {{cellCount?: number}} [options]
  * @returns {Analysis}
@@ -96,32 +96,23 @@ export function analyzeFlow(source, options = {}) {
 }
 
 /**
- * Analyse a readout or panel package written as JSON. Both are their own
- * source: there is nothing to compile, only to validate.
+ * Analyse a readout or panel app.nhs. There is nothing to compile, only the
+ * manifest and body to read and validate.
  * @param {string} source
  * @returns {Analysis}
  */
 export function analyzeReadout(source) {
   /** @type {Analysis} */
-  const result = { ok: false, kind: "readout", package: null, bytes: null, report: null, validation: null, diagnostics: [] };
+  const result = { ok: false, kind: sourceKind(source) === "panel" ? "panel" : "readout", package: null, bytes: null, report: null, validation: null, diagnostics: [] };
   let doc;
   try {
-    doc = JSON.parse(source);
+    doc = compileView(source);
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    const position = /position (\d+)/.exec(message);
-    let line = null;
-    let col = null;
-    if (position) {
-      const before = source.slice(0, Number(position[1]));
-      line = before.split("\n").length;
-      col = before.length - before.lastIndexOf("\n");
-    }
-    result.diagnostics.push(diagnostic({ message: `invalid JSON: ${message}`, line, col }));
+    if (!(error instanceof CompileError)) throw error;
+    result.diagnostics.push(diagnostic({ message: error.reason, line: error.line, col: error.col, endCol: error.endCol }));
     return result;
   }
   result.package = doc;
-  if (doc && typeof doc === "object" && doc.kind === "panel") result.kind = "panel";
   try {
     const bytes = canonicalBytes(doc);
     result.validation = validatePackage(doc, bytes);
@@ -134,7 +125,17 @@ export function analyzeReadout(source) {
   return result;
 }
 
-/** A panel is written as JSON, exactly like a readout. */
+/**
+ * Analyse any app.nhs: a flow, a readout or a panel, by what it exports.
+ * @param {string} source
+ * @param {{cellCount?: number}} [options]
+ * @returns {Analysis}
+ */
+export function analyzeSource(source, options = {}) {
+  return sourceKind(source) === "flow" ? analyzeFlow(source, options) : analyzeReadout(source);
+}
+
+/** A panel is read exactly like a readout. */
 export const analyzePanel = analyzeReadout;
 
 /**
@@ -145,7 +146,8 @@ export const analyzePanel = analyzeReadout;
 function lineOfCode(source, code) {
   const detail = code.split(":").slice(1).join(":");
   if (!detail) return null;
-  const index = source.indexOf(`"${detail}"`);
+  let index = source.indexOf(`"${detail}"`);
+  if (index < 0) index = source.search(new RegExp(`\\b${detail.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*:`));
   return index < 0 ? null : source.slice(0, index).split("\n").length;
 }
 

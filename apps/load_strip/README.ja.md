@@ -8,7 +8,7 @@
 
 **必要環境:** New Horizons OS v1.5.0 と、ストリップを搭載したボード（v1.0.F は 3 ピクセル、v1.5.F は 9 ピクセル）。
 
-ソースは [`app.ts`](app.ts) で、`app.nha` はそこからコンパイルされます。
+ソースは [`app.nhs`](app.nhs) で、`app.nha` はそこからコンパイルされます。
 New Horizons Desktop の「アプリ」ページからインストールしてください。
 
 op リファレンスとコストモデルについては、[作成ガイド](../../docs/authoring.md)を参照してください。

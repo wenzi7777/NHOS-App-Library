@@ -13,14 +13,14 @@ import { ROOT, build, onFrame } from "./helpers.mjs";
 const EXAMPLES = join(ROOT, "sdk", "examples");
 
 /** @param {string} name */
-const example = (name) => compileSource(readFileSync(join(EXAMPLES, `${name}.ts`), "utf8"));
+const example = (name) => compileSource(readFileSync(join(EXAMPLES, `${name}.nhs`), "utf8"));
 
 /** A 4x4 frame with `level` in every cell. @param {number} seq @param {number} level */
 const frame = (seq, level) => ({ seq, timestampMs: seq * 20, values: new Array(16).fill(level), rows: 4, cols: 4 });
 
 describe("every example", () => {
   test("compiles and validates", () => {
-    const names = readdirSync(EXAMPLES).filter((f) => f.endsWith(".ts"));
+    const names = readdirSync(EXAMPLES).filter((f) => f.endsWith(".nhs"));
     assert.ok(names.length >= 6);
     for (const name of names) validatePackage(compileSource(readFileSync(join(EXAMPLES, name), "utf8")).package);
   });

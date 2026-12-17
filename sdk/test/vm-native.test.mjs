@@ -20,7 +20,7 @@ import { compileSource } from "../lib/index.mjs";
 import { CAPABILITIES } from "../lib/opset.mjs";
 import { VM_EVENTS } from "../lib/vmset.mjs";
 import { RUN_DONE, RUN_SUSPENDED, VmMachine, VmImageError, fromBase64, verifyImage } from "../lib/vm.mjs";
-import { APPS, FIRMWARE, HEADER, appsWith, randomProgram, rng } from "./helpers.mjs";
+import { APPS, FIRMWARE, HEADER, flowApps, randomProgram, rng } from "./helpers.mjs";
 
 /** @param {string} source */
 const imageOf = (source) => fromBase64(compileSource(source).package.vm);
@@ -390,8 +390,8 @@ function check(cases) {
 describe("firmware VM matches the library VM", { skip }, () => {
   test("every library app", () => {
     const cases = [];
-    for (const id of appsWith("app.ts")) {
-      const image = imageOf(readFileSync(join(APPS, id, "app.ts"), "utf8"));
+    for (const id of flowApps()) {
+      const image = imageOf(readFileSync(join(APPS, id, "app.nhs"), "utf8"));
       for (let seed = 1; seed <= 6; seed += 1) {
         const random = rng(seed * 104729 + id.length);
         cases.push({ name: `${id} seed ${seed}`, image, caps: ALL_CAPS, cells: 225, runs: script(random, 300) });
@@ -461,7 +461,7 @@ on("message", "toe", (v) => {
 
   test("corrupted images: both verifiers agree, and what passes runs in bounds", () => {
     const random = rng(99);
-    const bases = appsWith("app.ts").map((id) => imageOf(readFileSync(join(APPS, id, "app.ts"), "utf8")));
+    const bases = flowApps().map((id) => imageOf(readFileSync(join(APPS, id, "app.nhs"), "utf8")));
     for (let g = 0; g < 40; g += 1) bases.push(imageOf(randomProgram(random)));
     const cases = [];
     for (let i = 0; i < 3000; i += 1) {

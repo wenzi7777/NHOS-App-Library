@@ -10,7 +10,7 @@ OLED には最新のマーク番号と、そこからの経過秒数が表示さ
 
 **必要環境:** New Horizons OS v1.6.0。OLED は任意です（v1.0.F / v1.5.F）。
 
-ソースは [`app.ts`](app.ts) で、`app.nha` はそこからコンパイルされます。
+ソースは [`app.nhs`](app.nhs) で、`app.nha` はそこからコンパイルされます。
 New Horizons Desktop の「アプリ」ページからインストールしてください。
 
 op リファレンスとコストモデルについては、[作成ガイド](../../docs/authoring.md)を参照してください。

@@ -8,6 +8,5 @@
     "moduleDetection": "force",
     "types": []
   },
-  "files": ["nhos.d.ts"],
-  "include": ["../../apps/*/app.ts", "../examples/*.ts"]
+  "files": ["nhos.d.ts"]
 }

@@ -6,27 +6,32 @@ measures: it names read-only device commands to poll and widgets to draw. A
 page gets tabs, and a Run box can start something that is stopped. The System
 Monitor (`apps/sysmon`) is a panel.
 
-Both are written as JSON (`apps/<id>/readout.json` or `apps/<id>/panel.json`);
-the JSON is the source and what a PR reviews. `build-index` validates it and
-writes `app.nha` exactly as it does for a compiled `app.ts`. Neither carries
-code. Both are installed on the device like any other package, so what a
+Both are written in `apps/<id>/app.nhs`, like a flow: the manifest, then one
+`export const readout = {...}` or `export const panel = {...}` instead of
+code. The body is a constant -- objects, arrays, text, numbers, true/false,
+null; comments and trailing commas are fine -- and is what a PR reviews.
+`build-index` validates it and writes `app.nha` exactly as it does for a
+compiled flow. Neither carries code. Both are installed on the device like any other package, so what a
 device has travels with the device, but they occupy only a registry entry —
 no slot, no budget, no dispatch; the firmware refuses to activate them
 (`not_activatable:readout` / `not_activatable:panel`). The Desktop draws them.
 
-Schemas: [readout.schema.json](../schema/readout.schema.json),
+Schemas for the package each builds to:
+[readout.schema.json](../schema/readout.schema.json),
 [panel.schema.json](../schema/panel.schema.json).
 
 ## Readout
 
-```jsonc
-{ "nhapp": 1, "kind": "readout",
-  "manifest": { "id": "...", "name": "...", "version": "1.0.0", "author": "...", "summary": "..." },
-  "readout": {
-    "refresh_ms": 1000,                                 // 500..60000
-    "sources": [ {"id": "tasks", "command": "task_list", "path": "tasks"} ],
-    "sections": [ {"kind": "table", "title": "Tasks", "source": "tasks",
-                   "columns": [{"label": "Task", "field": "name"}]} ] } }
+```ts
+export const manifest = { id: "...", name: "...", version: "1.0.0", author: "...", summary: "..." };
+
+export const readout = {
+  refresh_ms: 1000,                                   // 500..60000
+  sources: [{ id: "tasks", command: "task_list", path: "tasks" }],
+  sections: [
+    { kind: "table", title: "Tasks", source: "tasks", columns: [{ label: "Task", field: "name" }] },
+  ],
+};
 ```
 
 - **sources** (≤ 8): a device command from the read-only list in
@@ -51,29 +56,34 @@ Everything a readout has, plus `manifest.permissions`, `panel.actions`, the
 **v1.19.0** (`min_os` must say so; older firmware refuses the kind as
 `unsupported_kind`).
 
-```jsonc
-{ "nhapp": 1, "kind": "panel",
-  "manifest": { ..., "min_os": "v1.19.0", "permissions": ["task_control"] },
-  "panel": {
-    "sources": [ {"id": "tasks", "command": "sysmon", "path": "scheduler.tasks"} ],
-    "actions": [
-      {"id": "t_stop", "label": "End task", "command": "task_stop",
-       "args": {"name": "$row.name"},
-       "when": {"field": "state", "ne": "stopped"},
-       "hidden_when": {"field": "protected", "eq": true},
-       "confirm": {"message": "End {name} until reboot?", "destructive": true}},
-      {"id": "t_rate", "label": "Set rate", "command": "task_set_period",
-       "args": {"name": "$row.name", "period_us": "$input.period_us"},
-       "input": {"field": "period_us", "kind": "number", "min": 0, "max": 10000000,
-                 "default": "$row.period_us"}}
-    ],
-    "sections": [
-      {"kind": "run", "title": "Run",
-       "candidates": [{"source": "tasks", "field": "name", "action": "t_start"}]},
-      {"kind": "tabs", "title": "Monitor", "tabs": [
-        {"title": "Tasks", "sections": [
-          {"kind": "table", "title": "Tasks", "source": "tasks",
-           "row_actions": ["t_stop", "t_rate"], "columns": [...]} ]} ]} ] } }
+```ts
+export const manifest = { ..., min_os: "v1.19.0", permissions: ["task_control"] };
+
+export const panel = {
+  sources: [{ id: "tasks", command: "sysmon", path: "scheduler.tasks" }],
+  actions: [
+    {
+      id: "t_stop", label: "End task", command: "task_stop",
+      args: { name: "$row.name" },
+      when: { field: "state", ne: "stopped" },
+      hidden_when: { field: "protected", eq: true },
+      confirm: { message: "End {name} until reboot?", destructive: true },
+    },
+    {
+      id: "t_rate", label: "Set rate", command: "task_set_period",
+      args: { name: "$row.name", period_us: "$input.period_us" },
+      input: { field: "period_us", kind: "number", min: 0, max: 10000000, default: "$row.period_us" },
+    },
+  ],
+  sections: [
+    { kind: "run", title: "Run", candidates: [{ source: "tasks", field: "name", action: "t_start" }] },
+    { kind: "tabs", title: "Monitor", tabs: [
+      { title: "Tasks", sections: [
+        { kind: "table", title: "Tasks", source: "tasks", row_actions: ["t_stop", "t_rate"], columns: [...] },
+      ] },
+    ] },
+  ],
+};
 ```
 
 ### Permissions
@@ -149,10 +159,10 @@ is refused at validation as `invalid_when` / `invalid_hidden_when`.
   at most 6 steps; a deeper path counts as missing. Inherited object keys
   (`constructor`, …) are never fields.
 
-```jsonc
+```ts
 // Enabled only on a running, unprotected task; hidden on protected ones.
-"when": [{"field": "state", "eq": "running"}, {"field": "protected", "eq": false}],
-"hidden_when": {"field": "always_run", "eq": true}
+when: [{ field: "state", eq: "running" }, { field: "protected", eq: false }],
+hidden_when: { field: "always_run", eq: true },
 ```
 
 This is the one definition: `panelset.actionEnabled`, `panelset.actionHidden`

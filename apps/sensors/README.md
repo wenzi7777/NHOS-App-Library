@@ -10,7 +10,7 @@ the same numbers the flow ops `imu()`, `mag()` and `battery()` read.
 **Needs:** New Horizons OS v1.6.0 and New Horizons Desktop v0.13.0 or newer
 (the chart widget).
 
-The package is [`readout.json`](readout.json).
+The source is [`app.nhs`](app.nhs); `app.nha` is built from it.
 Install from the Apps page in the New Horizons Desktop app.
 
 See the [authoring guide](../../docs/authoring.md) for the op reference and the

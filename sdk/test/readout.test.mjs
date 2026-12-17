@@ -9,14 +9,16 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, test } from "node:test";
 
-import { PackageError, analyzeReadout, canonicalBytes, readoutset, validatePackage } from "../lib/index.mjs";
+import { PackageError, analyzeReadout, canonicalBytes, compileView, legacyToNhs, readoutset, validatePackage } from "../lib/index.mjs";
 import { ROOT, clone, loadPackage } from "./helpers.mjs";
 
 // sysmon shipped as this readout until v2.0.0 made it a panel. It stays as a
 // fixture: kind "readout" is still accepted and drawn, and this is the
 // largest real one.
-const SOURCE = readFileSync(join(ROOT, "sdk", "test", "fixtures", "readout-sysmon-v1.json"), "utf8");
-const GOOD = JSON.parse(SOURCE);
+const FIXTURE = readFileSync(join(ROOT, "sdk", "test", "fixtures", "readout-sysmon-v1.json"), "utf8");
+const GOOD = JSON.parse(FIXTURE);
+/** The fixture as the app.nhs it would be written as today. */
+const SOURCE = legacyToNhs({ json: FIXTURE });
 
 /** @param {Record<string, unknown>} changes */
 function mutate(changes) {
@@ -138,17 +140,21 @@ describe("shape", () => {
   });
 
   test("a readout error is pinned to the offending line", () => {
-    const source = SOURCE.replace('"command": "scan_health"', '"command": "reboot"');
+    const source = SOURCE.replace('command: "scan_health"', 'command: "reboot"');
     const analysis = analyzeReadout(source);
     assert.equal(analysis.ok, false);
     const line = source.split("\n").findIndex((l) => l.includes('"reboot"')) + 1;
     assert.equal(analysis.diagnostics[0].line, line);
   });
 
-  test("invalid JSON is reported with a position", () => {
-    const analysis = analyzeReadout('{\n  "nhapp": 1,\n  oops\n}');
+  test("a syntax error is reported with a position", () => {
+    const analysis = analyzeReadout('export const manifest = { id: "x" };\nexport const readout = {\n  oops: ,\n};');
     assert.equal(analysis.ok, false);
     assert.equal(analysis.diagnostics[0].line, 3);
+  });
+
+  test("the app.nhs builds to the same package as the JSON it replaced", () => {
+    assert.deepEqual(compileView(SOURCE), GOOD);
   });
 });
 

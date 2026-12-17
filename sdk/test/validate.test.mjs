@@ -17,10 +17,10 @@ import {
 } from "../lib/index.mjs";
 import { encodeImage, fromBase64, toBase64 } from "../lib/vm.mjs";
 import { VM_OPS } from "../lib/vmset.mjs";
-import { APPS, appsWith, build, clone, onFrame } from "./helpers.mjs";
+import { APPS, build, clone, flowApps, onFrame } from "./helpers.mjs";
 
 /** @param {string} id */
-const compiled = (id) => compileSource(readFileSync(join(APPS, id, "app.ts"), "utf8")).package;
+const compiled = (id) => compileSource(readFileSync(join(APPS, id, "app.nhs"), "utf8")).package;
 const GOOD = compiled("heel_strike");
 
 /** @param {Record<string, unknown>} changes */
@@ -45,7 +45,7 @@ function assertRejects(doc, prefix, options) {
 
 describe("valid packages", () => {
   test("every library app validates", () => {
-    for (const id of appsWith("app.ts")) assert.equal(validatePackage(compiled(id)).id, id);
+    for (const id of flowApps()) assert.equal(validatePackage(compiled(id)).id, id);
   });
 });
 

@@ -22,11 +22,11 @@ describe("line map", () => {
     assert.equal(sim.events.find((e) => e.event === "fault").value, sim.faultPc);
     // The test manifest is line 1; `a[i] = 1;` is line 5 of the full source.
     assert.equal(sourcePosition(debug.lines, sim.faultPc)?.line, 5);
-    assert.match(formatPc("app.ts", debug.lines, sim.faultPc), /^app\.ts:5:\d+$/);
+    assert.match(formatPc("app.nhs", debug.lines, sim.faultPc), /^app\.nhs:5:\d+$/);
   });
 
   test("entries ascend, and every pc lies inside the code", () => {
-    for (const name of ["histogram.ts", "csv_logger.ts", "ipc_counter.ts"]) {
+    for (const name of ["histogram.nhs", "csv_logger.nhs", "ipc_counter.nhs"]) {
       const { debug, report } = compileSource(readFileSync(join(SDK, "examples", name), "utf8"));
       assert.ok(debug.lines.length > 0, name);
       for (let i = 1; i < debug.lines.length; i += 1) assert.ok(debug.lines[i][0] > debug.lines[i - 1][0], name);
@@ -43,11 +43,11 @@ describe("line map", () => {
   });
 
   test("a saved map only applies to the bytes it was made for", () => {
-    const map = makeLineMap({ id: "demo", version: "1.0.0", source: "app.ts", sha256: "ABC", lines: [[0, 1, 1]] });
+    const map = makeLineMap({ id: "demo", version: "1.0.0", source: "app.nhs", sha256: "ABC", lines: [[0, 1, 1]] });
     assert.deepEqual(lineMapFor(map, "abc"), [[0, 1, 1]]);
     assert.equal(lineMapFor(map, "def"), null);
     assert.equal(sourcePosition([[4, 2, 1]], 3), null);
-    assert.equal(formatPc("app.ts", null, 17), "pc 17");
+    assert.equal(formatPc("app.nhs", null, 17), "pc 17");
   });
 });
 

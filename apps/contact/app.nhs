@@ -1,0 +1,26 @@
+export const manifest = {
+  id: "contact",
+  name: { en: "Contact Area", ja: "接触面積", "zh-CN": "接触面积" },
+  version: "3.0.0",
+  author: "wenzi7777",
+  summary: {
+    en: "Emits contact from active cell count.",
+    ja: "アクティブセル数から接触の開始と終了を発行します。",
+    "zh-CN": "依据活跃单元数发出接触开始与结束事件。",
+  },
+  category: "sensing",
+  icon: "touch",
+  license: "MPL-2.0",
+  listed: false,
+};
+
+// Contact: more than one cell loaded, held for 40 ms.
+const touching = new Threshold(1, 0.5);
+const contact = new Debounce(40);
+
+let loadedCells = 0;
+
+on("frame", () => {
+  loadedCells = matrix.activeCells(3);
+  event("contact", contact.update(touching.update(loadedCells)));
+});

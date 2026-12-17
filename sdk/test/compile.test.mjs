@@ -12,7 +12,7 @@ import { describe, test } from "node:test";
 import { CompileError, canonicalText, compileSource, validatePackage } from "../lib/index.mjs";
 import { VM_TS_MIN_OS } from "../lib/vmset.mjs";
 import { VmSimulator } from "../lib/vmsim.mjs";
-import { APPS, appsWith, build, onFrame } from "./helpers.mjs";
+import { APPS, build, flowApps, onFrame } from "./helpers.mjs";
 
 /**
  * Runs `body` for `frames` frames of a 1x4 matrix and returns what each
@@ -48,18 +48,18 @@ function assertFails(body, fragment, at = {}) {
 }
 
 describe("library apps", () => {
-  test("every app.ts compiles to its committed app.nha, byte for byte", () => {
-    const ids = appsWith("app.ts");
+  test("every flow app.nhs compiles to its committed app.nha, byte for byte", () => {
+    const ids = flowApps();
     assert.ok(ids.length >= 19);
     for (const id of ids) {
-      const { package: pkg } = compileSource(readFileSync(join(APPS, id, "app.ts"), "utf8"));
+      const { package: pkg } = compileSource(readFileSync(join(APPS, id, "app.nhs"), "utf8"));
       assert.equal(canonicalText(pkg), readFileSync(join(APPS, id, "app.nha"), "utf8"), `${id}: app.nha is stale`);
     }
   });
 
   test("every package validates and carries no graph", () => {
-    for (const id of appsWith("app.ts")) {
-      const { package: pkg } = compileSource(readFileSync(join(APPS, id, "app.ts"), "utf8"));
+    for (const id of flowApps()) {
+      const { package: pkg } = compileSource(readFileSync(join(APPS, id, "app.nhs"), "utf8"));
       assert.equal(pkg.nodes, undefined);
       validatePackage(pkg);
     }
@@ -433,7 +433,7 @@ describe("diagnostics", () => {
 
 describe("output", () => {
   test("a package compiles to the same text twice", () => {
-    const source = readFileSync(join(APPS, "taps", "app.ts"), "utf8");
+    const source = readFileSync(join(APPS, "taps", "app.nhs"), "utf8");
     assert.equal(canonicalText(compileSource(source).package), canonicalText(compileSource(source).package));
   });
 

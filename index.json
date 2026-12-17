@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "product": "NHOS App Library",
-  "generated_at": "2026-11-15T13:37:47Z",
+  "generated_at": "2026-12-17T15:12:26Z",
   "cell_count": 225,
   "apps": [
     {
@@ -214,9 +214,9 @@
         "zh-CN": "系统监视器"
       },
       "summary": {
-        "en": "Live scheduler, service and app activity for a device.",
-        "ja": "デバイスのスケジューラ・サービス・アプリの稼働状況をリアルタイムに表示します。",
-        "zh-CN": "实时显示设备的调度器、服务与应用运行状况。"
+        "en": "Task manager: end or start tasks, services and apps until reboot, set task rates, watch CPU, heap and threads.",
+        "ja": "タスクマネージャー：再起動までタスク・サービス・アプリを終了／開始し、タスク周期を設定、CPU・ヒープ・スレッドを監視します。",
+        "zh-CN": "任务管理器：在重启前结束或启动任务、服务与应用，设置任务频率，查看 CPU、堆与线程。"
       },
       "version": "2.0.0",
       "author": "wenzi7777",

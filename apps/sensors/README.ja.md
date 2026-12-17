@@ -6,7 +6,7 @@ IMU・磁気センサー・電池の値をリアルタイムにグラフ表示�
 
 **必要環境:** New Horizons OS v1.6.0 と New Horizons Desktop v0.13.0 以降（グラフウィジェットのため）。
 
-パッケージは [`readout.json`](readout.json) です。
+ソースは [`app.nhs`](app.nhs) で、`app.nha` はそこから生成されます。
 New Horizons Desktop の「アプリ」ページからインストールしてください。
 
 op リファレンスとコストモデルについては、[作成ガイド](../../docs/authoring.md)を参照してください。

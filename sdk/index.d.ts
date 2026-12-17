@@ -166,7 +166,7 @@ export interface Manifest {
   [field: string]: unknown;
 }
 
-/** A stateful object or top-level `let` of an app.ts, in node-table order. */
+/** A stateful object or top-level `let` of an app.nhs, in node-table order. */
 export interface AppSymbol {
   name: string;
   /** the class (Threshold, Counter, ...) or "let" */
@@ -223,10 +223,10 @@ export interface Token {
   endCol: number;
 }
 
-/** The app.ts lexer; comments and whitespace are dropped. */
+/** The app.nhs lexer; comments and whitespace are dropped. */
 export function tokenize(source: string): Token[];
 
-/** What an editor needs to highlight and complete app.ts. */
+/** What an editor needs to highlight and complete app.nhs. */
 export const LANGUAGE: {
   readonly name: string;
   readonly extension: string;
@@ -278,6 +278,42 @@ export interface CompileDebug {
 }
 export function compileSource(source: string, options?: { cellCount?: number }): { package: FlowPackage; report: CompileReport; debug: CompileDebug };
 
+/** The exports that make an app.nhs a readout or a panel. */
+export const VIEW_KINDS: readonly ["readout", "panel"];
+/** Manifest fields only the App Library's catalog reads; never in the package. */
+export const LIBRARY_KEYS: readonly string[];
+/** Manifest fields that may be a per-locale map; the package keeps "en". */
+export const LOCALISED_KEYS: readonly string[];
+/** What an app.nhs is, from its exports alone (tolerant of a half-typed source). */
+export function sourceKind(source: string): "flow" | "readout" | "panel";
+/** The constant parts of an app.nhs: the whole manifest and, for a readout or panel, its body. */
+export function readSource(source: string): { kind: "flow" | "readout" | "panel"; manifest: Record<string, unknown>; view: Record<string, unknown> | null };
+/** The manifest as the device gets it: catalog fields dropped, name/summary as their "en" text. */
+export function deviceManifest(manifest: Record<string, unknown>): Manifest;
+/** The catalog fields of an app.nhs manifest: name, summary, license, listed, homepage, screenshots. */
+export function libraryMetaOf(source: string): Record<string, unknown>;
+/** A readout or panel app.nhs as its package (not validated). */
+export function compileView(source: string): ReadoutPackage | PanelPackage;
+/** Any app.nhs as its package; report and debug are null for a readout or panel. */
+export function buildSource(source: string, options?: { cellCount?: number }):
+  | { kind: "flow"; package: FlowPackage; report: CompileReport; debug: CompileDebug }
+  | { kind: "readout" | "panel"; package: ReadoutPackage | PanelPackage; report: null; debug: null };
+
+// --- app.nhs, and the formats it replaced ---------------------------------------
+
+export const SOURCE_FILE: "app.nhs";
+export const SOURCE_EXT: ".nhs";
+export const PACKAGE_FILE: "app.nha";
+export const PACKAGE_EXT: ".nha";
+/** A JSON value written as an .nhs literal. */
+export function formatLiteral(value: unknown, indent?: string): string;
+/** Folds a meta.json's catalog fields into a manifest (a per-locale "en" must match). */
+export function mergeMeta(manifest: Record<string, unknown>, meta: Record<string, unknown> | null | undefined): Record<string, unknown>;
+/** A stored source in a format app.nhs replaced: a readout/panel JSON, or an app.ts with its reference line. */
+export function isLegacySource(text: string): boolean;
+/** An app.ts, or a readout.json / panel.json (with its meta.json), as app.nhs. */
+export function legacyToNhs(legacy: { ts?: string; json?: string | Record<string, unknown>; meta?: Record<string, unknown> | null }): string;
+
 /** A saved line map (makeLineMap), tied to the package bytes by sha256; never inside the package. */
 export interface LineMapFile {
   nhmap: 1;
@@ -293,7 +329,7 @@ export function sourcePosition(lines: readonly LineMapEntry[] | null | undefined
 export function makeLineMap(parts: { id: string; version: string; source: string; sha256: string; lines: LineMapEntry[] }): LineMapFile;
 /** the map's lines when it belongs to the package with `sha256`, else null */
 export function lineMapFor(doc: unknown, sha256: string): LineMapEntry[] | null;
-/** "app.ts:12:5", or "pc 123" when the map does not cover it */
+/** "app.nhs:12:5", or "pc 123" when the map does not cover it */
 export function formatPc(source: string, lines: readonly LineMapEntry[] | null | undefined, pc: number | null | undefined): string;
 /** log() events the device keeps per app per second (the rest are dropped) */
 export const LOG_EVENTS_PER_SECOND: number;
@@ -610,6 +646,9 @@ export interface Analysis {
 }
 
 export function analyzeFlow(source: string, options?: { cellCount?: number }): Analysis;
+/** A readout or panel app.nhs. */
 export function analyzeReadout(source: string): Analysis;
 export function analyzePanel(source: string): Analysis;
+/** Any app.nhs, by what it exports. */
+export function analyzeSource(source: string, options?: { cellCount?: number }): Analysis;
 export function describeCode(code: string): string;

@@ -13,7 +13,7 @@ depend on your sensor.
 **Needs:** New Horizons OS v1.5.0 and a board with the strip (v1.0.F shows 3
 pixels, v1.5.F 9).
 
-The source is [`app.ts`](app.ts); `app.nha` is compiled from it.
+The source is [`app.nhs`](app.nhs); `app.nha` is compiled from it.
 Install from the Apps page in the New Horizons Desktop app.
 
 See the [authoring guide](../../docs/authoring.md) for the op reference and the

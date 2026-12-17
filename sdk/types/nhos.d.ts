@@ -1,9 +1,8 @@
-// The NHOS app API, for app.ts files (docs/authoring.md).
+// The NHOS app API, for app.nhs files (docs/authoring.md).
 //
-// An app is a TypeScript file the App SDK compiles to bytecode for the
-// device. These declarations are the whole API: reference this file from an
-// app.ts (`/// <reference path=".../nhos.d.ts" />`) and an editor completes
-// and type-checks it. The compiler accepts a subset of TypeScript -- numbers
+// An app is an .nhs file -- TypeScript, under its own extension -- the App
+// SDK compiles to bytecode for the device. These declarations are the whole
+// API: NH IDE reads them to complete and explain an app. The compiler accepts a subset of TypeScript -- numbers
 // and booleans, Float32Array, top-level functions, if/while/for -- and tells
 // you, with a line and column, when you step outside it.
 //
@@ -52,11 +51,12 @@ declare var Math: Math;
 interface NhosManifest {
   /** a-z, 0-9 and _, starting with a letter, up to 15 characters; the app's id on the device */
   readonly id: string;
-  readonly name: string;
+  /** A plain text, or one per locale; the device shows "en". */
+  readonly name: string | NhosLocalised;
   /** x.y.z */
   readonly version: string;
   readonly author: string;
-  readonly summary?: string;
+  readonly summary?: string | NhosLocalised;
   readonly category?: string;
   readonly icon?: string;
   /** Microseconds per frame the app may take (default 1500). */
@@ -68,6 +68,21 @@ interface NhosManifest {
    * the loan is taken back as soon as the others need their time.
    */
   readonly burst?: boolean;
+  /** App Library only (never on the device): the license, MPL-2.0 by default. */
+  readonly license?: string;
+  /** App Library only: false keeps the app out of the catalog. */
+  readonly listed?: boolean;
+  /** App Library only. */
+  readonly homepage?: string;
+  /** App Library only. */
+  readonly screenshots?: readonly string[];
+}
+
+/** A text per locale; "en" is required, and is what the device shows. */
+interface NhosLocalised {
+  readonly en: string;
+  readonly ja?: string;
+  readonly "zh-CN"?: string;
 }
 
 /**

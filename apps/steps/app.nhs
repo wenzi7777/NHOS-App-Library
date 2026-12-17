@@ -1,0 +1,33 @@
+export const manifest = {
+  id: "steps",
+  name: { en: "Step Counter", ja: "歩数計", "zh-CN": "计步器" },
+  version: "3.0.0",
+  author: "wenzi7777",
+  summary: {
+    en: "Counts heel strikes; kept across reboots, button resets.",
+    ja: "かかとの接地を数えます。再起動後も保持、ボタンでリセット。",
+    "zh-CN": "统计脚跟着地次数，重启后保留，按按钮清零。",
+  },
+  category: "biomechanics",
+  icon: "foot",
+  license: "MPL-2.0",
+  listed: false,
+};
+
+// Step counter: heel strikes, kept across reboots; the button resets it.
+const heel = new Region({ rows: [50, 100], cols: [0, 100], percent: true });
+const loading = new Threshold(300, 100);
+const strike = new Debounce(30);
+const steps = new Counter({ persist: true });
+const pace = new Interval();
+
+on("frame", () => {
+  const down = strike.update(loading.update(heel.sum()));
+  event("strike", down);
+  steps.update(down, button.pressed());
+  const cadence = 60000 / pace.update(down);
+  if (strike.rose) emit("step", steps.value);
+  led.set(Color.Green, down);
+  oled.text(0, "Steps", steps.value);
+  oled.text(1, "Per min", cadence);
+});

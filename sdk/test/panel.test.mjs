@@ -15,14 +15,15 @@ import {
   PackageError,
   analyzePanel,
   canonicalBytes,
+  compileView,
   panelset,
   readoutset,
   validatePackage,
 } from "../lib/index.mjs";
 import { APPS, ROOT, clone, loadPackage, loadReadoutFixture } from "./helpers.mjs";
 
-const SOURCE = readFileSync(join(APPS, "sysmon", "panel.json"), "utf8");
-const GOOD = JSON.parse(SOURCE);
+const SOURCE = readFileSync(join(APPS, "sysmon", "app.nhs"), "utf8");
+const GOOD = compileView(SOURCE);
 
 /**
  * A minimal panel to mutate: one table with one action.
@@ -333,7 +334,7 @@ describe("shape", () => {
   });
 
   test("a panel error is pinned to the offending line", () => {
-    const source = SOURCE.replace('"command": "app_revive"', '"command": "reboot"');
+    const source = SOURCE.replace('command: "app_revive"', 'command: "reboot"');
     const analysis = analyzePanel(source);
     assert.equal(analysis.ok, false);
     assert.match(analysis.diagnostics[0].message, /never send/);

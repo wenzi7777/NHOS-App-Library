@@ -13,9 +13,9 @@ parity test showed both produced the same packages and the same events.
 Node 18 or newer, nothing to install:
 
 ```
-node sdk/bin/nhos.mjs compile  [app.ts|x.nhapp ...] [--write] [--cells N]
+node sdk/bin/nhos.mjs compile  [app.nhs ...] [--write] [--cells N]
 node sdk/bin/nhos.mjs validate [app.nha ...] [--cells N]
-node sdk/bin/nhos.mjs simulate <app.nha|app.ts|x.nhapp> <samples.csv> [--rows R --cols C]
+node sdk/bin/nhos.mjs simulate <app.nha|app.nhs> <samples.csv> [--rows R --cols C]
                                [--events out.events.csv] [--compare recorded.events.csv] [--budget]
 node sdk/bin/nhos.mjs build-index [--check]
 node sdk/bin/nhos.mjs check-versions [--base origin/main]
@@ -25,10 +25,16 @@ node sdk/bin/nhos.mjs gen-contract
 `simulate --compare` lines a simulated run up against the `.events.csv` the
 Desktop recorded next to the same samples, by `frame_seq`.
 
-A `.nhapp` is one app's source in a single file, the way NH Studio saves it
-and opens it on double-click: the text of an `app.ts`, or a readout / panel
-JSON. `compile` takes it like an `app.ts`; `--write` puts `x.nha` beside
-`x.nhapp`.
+An app is one source file, `app.nhs` -- TypeScript under its own extension
+-- and it builds to one package, `app.nha`. The same file holds a flow, a
+readout or a panel (by what it exports) and the catalog's fields (per-locale
+name and summary, license, listed) in its manifest. Outside `apps/` it may
+have any name, the way NH Studio saves it and opens it on double-click:
+`--write` puts `x.nha` beside `x.nhs`.
+
+`migrate` was the one-off that folded the old `app.ts` / `readout.json` /
+`panel.json` and `meta.json` into `app.nhs`, refusing any app whose package
+would change.
 
 ## Library
 
@@ -43,8 +49,9 @@ for (const frame of parseSamplesCsv(csv, { rows: 14, cols: 14 })) sim.step(frame
 // sim.events, sim.ledChanges, sim.oledRows(), sim.nodeValues()
 ```
 
-- `compileSource(source)` compiles an `app.ts` ([../docs/authoring.md](../docs/authoring.md));
-  `types/nhos.d.ts` declares the language's API for editors.
+- `buildSource(source)` builds any `app.nhs`; `compileSource(source)` compiles
+  a flow ([../docs/authoring.md](../docs/authoring.md)), `compileView(source)`
+  a readout or panel; `types/nhos.d.ts` declares the language's API for editors.
 - `VmSimulator` runs the package's bytecode with `vm.mjs`, the same VM the
   firmware's `VmCore.cpp` implements; `SimDevice` and `SimBus` stand in for
   storage, device settings, I2C/UART and other apps.

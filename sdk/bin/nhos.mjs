@@ -3,25 +3,27 @@
 /**
  * nhos -- the NHOS App Library command line.
  *
- *   node sdk/bin/nhos.mjs compile  [app.ts|x.nhapp ...] [--write] [--cells N]
+ *   node sdk/bin/nhos.mjs compile  [app.nhs ...] [--write] [--cells N]
  *   node sdk/bin/nhos.mjs validate [app.nha ...] [--cells N]
- *   node sdk/bin/nhos.mjs simulate <app.nha|app.ts|x.nhapp> <samples.csv> [--rows R --cols C]
+ *   node sdk/bin/nhos.mjs simulate <app.nha|app.nhs> <samples.csv> [--rows R --cols C]
  *                                  [--events out.events.csv] [--compare recorded.events.csv] [--budget]
  *                                  [--press ms,ms,...]
  *   node sdk/bin/nhos.mjs build-index [--check]
  *   node sdk/bin/nhos.mjs check-versions [--base origin/main]
  *   node sdk/bin/nhos.mjs gen-contract [--firmware DIR] [--backend DIR] [--check]
+ *   node sdk/bin/nhos.mjs migrate [DIR ...]
  *
  * With no paths, compile and validate cover every app under apps/.
- * A .nhapp is one app's source as a single file (what NH Studio saves and
- * opens on double-click): an app.ts flow, or a readout / panel JSON.
+ * An app is one source file, app.nhs (any x.nhs outside apps/: what NH
+ * Studio saves and opens on double-click) -- a flow, a readout or a panel,
+ * its catalog fields in the manifest -- and it builds to app.nha (x.nha).
  * Everything here is file handling; the logic is in ../lib and is the same
  * code the Desktop's SDK page runs in the browser.
  */
 
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, unlinkSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -35,8 +37,10 @@ import {
   canonicalBytes,
   canonicalText,
   compareEvents,
-  compileSource,
+  buildSource,
   formatEventsCsv,
+  legacyToNhs,
+  libraryMetaOf,
   fromBase64,
   parseEventsCsv,
   parseSamplesCsv,
@@ -107,35 +111,20 @@ const shown = (path) => relative(process.cwd(), path) || path;
 const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
 
 /**
- * Compile a source file and validate the result, as a build must.
+ * Build an app.nhs and validate the result, as a build must.
  * @param {string} path
  * @param {{cellCount?: number}} [options]
  */
-function compileFile(path, options = {}) {
-  const { package: pkg, report, debug } = compileSource(readFileSync(path, "utf8"), options);
-  validatePackage(pkg, canonicalBytes(pkg), options);
-  return { pkg, report, debug };
+function buildFile(path, options = {}) {
+  if (!path.toLowerCase().endsWith(".nhs")) throw new UsageError(`${shown(path)}: an app source is an .nhs file`);
+  const built = buildSource(readFileSync(path, "utf8"), options);
+  const raw = canonicalBytes(built.package);
+  const validation = validatePackage(built.package, raw, options);
+  return { ...built, raw, validation };
 }
 
-/** @param {string} path */
-const isNhapp = (path) => path.toLowerCase().endsWith(".nhapp");
-
-/**
- * A .nhapp holding a readout / panel JSON: that document (it is its own
- * package), else null for a flow source.
- * @param {string} path
- */
-function nhappView(path) {
-  try {
-    const doc = JSON.parse(readFileSync(path, "utf8"));
-    return doc && (doc.kind === "readout" || doc.kind === "panel") ? doc : null;
-  } catch {
-    return null;
-  }
-}
-
-/** Where --write puts the package: app.nha beside an app.ts, x.nha beside an x.nhapp. @param {string} path */
-const packagePathFor = (path) => (isNhapp(path) ? path.replace(/\.nhapp$/i, ".nha") : join(dirname(path), "app.nha"));
+/** Where --write puts the package: app.nha beside an app.nhs, x.nha beside an x.nhs. @param {string} path */
+const packagePathFor = (path) => path.replace(/\.nhs$/i, ".nha");
 
 // --- compile ----------------------------------------------------------------
 
@@ -143,35 +132,25 @@ const packagePathFor = (path) => (isNhapp(path) ? path.replace(/\.nhapp$/i, ".nh
 function cmdCompile(argv) {
   const { options, positional } = parseArgs(argv, { write: "flag", cells: "value" });
   const cellCount = intOption(options.cells);
-  const paths = positional.length ? positional : appFiles("app.ts");
+  const paths = positional.length ? positional : appFiles("app.nhs");
   let failed = 0;
   for (const path of paths) {
-    const view = isNhapp(path) ? nhappView(path) : null;
-    if (view) {
-      try {
-        const raw = canonicalBytes(view);
-        const report = validatePackage(view, raw, { cellCount });
-        if (options.write) writeFileSync(packagePathFor(path), raw);
-        console.log(`  ok ${shown(path)}: ${view.kind} ${report.id} v${report.version}, ${report.size}B, needs ${report.minOs}`);
-      } catch (error) {
-        if (!(error instanceof PackageError)) throw error;
-        console.log(`FAIL ${shown(path)}: ${error.code}`);
-        failed += 1;
-      }
-      continue;
-    }
     let result;
     try {
-      result = compileFile(path, { cellCount });
+      result = buildFile(path, { cellCount });
     } catch (error) {
       if (!(error instanceof CompileError || error instanceof PackageError)) throw error;
       const where = error instanceof CompileError && error.line ? `:${error.line}${error.col ? `:${error.col}` : ""}` : "";
-      console.log(`FAIL ${shown(path)}${where}: ${error instanceof CompileError ? error.reason : error.message}`);
+      console.log(`FAIL ${shown(path)}${where}: ${error instanceof CompileError ? error.reason : error.code}`);
       failed += 1;
       continue;
     }
-    const { pkg, report } = result;
-    if (options.write) writeFileSync(packagePathFor(path), canonicalBytes(pkg));
+    if (options.write) writeFileSync(packagePathFor(path), result.raw);
+    const { report, validation } = result;
+    if (!report) {
+      console.log(`  ok ${shown(path)}: ${result.kind} ${validation.id} v${validation.version}, ${validation.size}B, needs ${validation.minOs}`);
+      continue;
+    }
     const cost = report.estimatedUs === null ? "time-sliced (loops)" : `~${report.estimatedUs}us`;
     console.log(`  ok ${shown(path)}: ${report.codeBytes}B code, ${report.poolBytes}B RAM, ${cost}, needs ${report.minOs}`
       + (report.dangerous.length ? `, asks for ${report.dangerous.join(", ")}` : ""));
@@ -215,11 +194,11 @@ function cmdSimulate(argv) {
     rows: "value", cols: "value", events: "value", compare: "value", budget: "flag", press: "value",
   });
   const [packagePath, samplesPath] = positional;
-  if (!packagePath || !samplesPath) throw new UsageError("simulate needs a package (.nha, .ts or .nhapp) and a samples CSV");
+  if (!packagePath || !samplesPath) throw new UsageError("simulate needs a package (.nha) or source (.nhs) and a samples CSV");
 
-  const compiled = packagePath.endsWith(".ts") || (isNhapp(packagePath) && !nhappView(packagePath)) ? compileFile(packagePath) : null;
-  const pkg = compiled ? compiled.pkg : JSON.parse(readFileSync(packagePath, "utf8"));
-  const lines = compiled ? compiled.debug.lines : null;
+  const compiled = packagePath.toLowerCase().endsWith(".nhs") ? buildFile(packagePath) : null;
+  const pkg = compiled ? compiled.package : JSON.parse(readFileSync(packagePath, "utf8"));
+  const lines = compiled?.debug ? compiled.debug.lines : null;
   const frames = parseSamplesCsv(readFileSync(samplesPath, "utf8"), {
     rows: intOption(options.rows), cols: intOption(options.cols),
   });
@@ -323,30 +302,12 @@ function localised(value, fallback) {
   return Object.fromEntries(LOCALES.map((locale) => [locale, text]));
 }
 
-/** The JSON-source files an app directory may hold instead of an app.ts. */
-const JSON_SOURCES = ["readout.json", "panel.json"];
-
-/**
- * The readout.json or panel.json an app is written as, or null for a flow.
- * @param {string} appDir
- */
-function jsonSourceOf(appDir) {
-  const found = JSON_SOURCES.map((name) => join(appDir, name)).filter((path) => existsSync(path));
-  if (found.length > 1) throw new Error(`${appDir}: holds both readout.json and panel.json; keep one`);
-  return found[0] ?? null;
-}
-
 /** @param {string} appDir */
 function buildEntry(appDir) {
-  const jsonSource = jsonSourceOf(appDir);
-  // A readout or panel has no graph to compile: the JSON IS the source, and
-  // it is what a reviewer reads. Otherwise the app.ts is the artifact under
-  // review and app.nha is derived from it, never hand-edited.
-  const doc = jsonSource
-    ? JSON.parse(readFileSync(jsonSource, "utf8"))
-    : compileFile(join(appDir, "app.ts")).pkg;
-  const raw = canonicalBytes(doc);
-  const report = validatePackage(doc, raw);
+  // app.nhs is the artifact under review; app.nha is derived from it, never
+  // hand-edited.
+  const sourcePath = join(appDir, "app.nhs");
+  const { package: doc, raw, validation: report } = buildFile(sourcePath);
   writeFileSync(join(appDir, "app.nha"), raw);
 
   const manifest = doc.manifest;
@@ -356,8 +317,7 @@ function buildEntry(appDir) {
     throw new Error(`${appDir}: manifest id '${appId}' does not match the directory name`);
   }
 
-  const metaPath = join(appDir, "meta.json");
-  const meta = existsSync(metaPath) ? JSON.parse(readFileSync(metaPath, "utf8")) : {};
+  const meta = libraryMetaOf(readFileSync(sourcePath, "utf8"));
 
   const distDir = join(ROOT, "dist", appId);
   mkdirSync(distDir, { recursive: true });
@@ -402,15 +362,13 @@ function buildEntry(appDir) {
 }
 
 /**
- * An app whose meta.json says `"listed": false` stays in the repo (its source,
+ * An app whose manifest says `listed: false` stays in the repo (its source,
  * package and dist files are kept, and tests may still use it) but is left
  * out of the catalog, so the Desktop's store does not offer it.
  * @param {string} appDir
  */
 function isListed(appDir) {
-  const metaPath = join(appDir, "meta.json");
-  if (!existsSync(metaPath)) return true;
-  return JSON.parse(readFileSync(metaPath, "utf8")).listed !== false;
+  return libraryMetaOf(readFileSync(join(appDir, "app.nhs"), "utf8")).listed !== false;
 }
 
 /** @param {string[]} argv */
@@ -419,7 +377,7 @@ function cmdBuildIndex(argv) {
   const appDirs = readdirSync(APPS, { withFileTypes: true })
     .filter((entry) => entry.isDirectory())
     .map((entry) => join(APPS, entry.name))
-    .filter((dir) => existsSync(join(dir, "app.ts")) || JSON_SOURCES.some((name) => existsSync(join(dir, name))))
+    .filter((dir) => existsSync(join(dir, "app.nhs")))
     .filter(isListed)
     .sort();
   const entries = appDirs.map(buildEntry);
@@ -557,6 +515,50 @@ function cmdGenContract(argv) {
   return failures ? 1 : 0;
 }
 
+// --- migrate ----------------------------------------------------------------
+
+/**
+ * One-off: fold an app directory's app.ts or readout.json / panel.json, and
+ * its meta.json, into app.nhs, and remove them. The package it builds to must
+ * be the bytes already in app.nha; an app that would change is left alone.
+ * @param {string[]} argv
+ */
+function cmdMigrate(argv) {
+  const { positional } = parseArgs(argv, {});
+  const dirs = positional.length
+    ? positional.map((dir) => resolve(dir))
+    : readdirSync(APPS, { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => join(APPS, entry.name)).sort();
+  let failed = 0;
+  for (const dir of dirs) {
+    const old = ["app.ts", "readout.json", "panel.json"].map((name) => join(dir, name)).filter((path) => existsSync(path));
+    if (old.length === 0) continue;
+    if (old.length > 1) {
+      console.log(`FAIL ${shown(dir)}: holds ${old.map((path) => basename(path)).join(" and ")}; keep one`);
+      failed += 1;
+      continue;
+    }
+    const [source] = old;
+    const metaPath = join(dir, "meta.json");
+    const meta = existsSync(metaPath) ? JSON.parse(readFileSync(metaPath, "utf8")) : null;
+    const text = readFileSync(source, "utf8");
+    try {
+      const nhs = source.endsWith(".ts") ? legacyToNhs({ ts: text, meta }) : legacyToNhs({ json: text, meta });
+      const raw = canonicalBytes(buildSource(nhs).package);
+      const packagePath = join(dir, "app.nha");
+      if (existsSync(packagePath) && !Buffer.from(raw).equals(readFileSync(packagePath))) {
+        throw new Error("the converted source builds to different bytes than app.nha");
+      }
+      writeFileSync(join(dir, "app.nhs"), nhs);
+      for (const path of [source, metaPath]) if (existsSync(path)) unlinkSync(path);
+      console.log(`  ok ${shown(dir)}: ${basename(source)}${meta ? " + meta.json" : ""} -> app.nhs`);
+    } catch (error) {
+      console.log(`FAIL ${shown(dir)}: ${error instanceof CompileError ? `line ${error.line}: ${error.reason}` : error instanceof Error ? error.message : error}`);
+      failed += 1;
+    }
+  }
+  return failed ? 1 : 0;
+}
+
 // --- main -------------------------------------------------------------------
 
 const COMMANDS = {
@@ -566,16 +568,18 @@ const COMMANDS = {
   "build-index": cmdBuildIndex,
   "check-versions": cmdCheckVersions,
   "gen-contract": cmdGenContract,
+  migrate: cmdMigrate,
 };
 
-const USAGE = `  node sdk/bin/nhos.mjs compile  [app.ts|x.nhapp ...] [--write] [--cells N]
+const USAGE = `  node sdk/bin/nhos.mjs compile  [app.nhs ...] [--write] [--cells N]
   node sdk/bin/nhos.mjs validate [app.nha ...] [--cells N]
-  node sdk/bin/nhos.mjs simulate <app.nha|app.ts|x.nhapp> <samples.csv> [--rows R --cols C]
+  node sdk/bin/nhos.mjs simulate <app.nha|app.nhs> <samples.csv> [--rows R --cols C]
                                  [--events out.events.csv] [--compare recorded.events.csv] [--budget]
                                  [--press ms,ms,...]
   node sdk/bin/nhos.mjs build-index [--check]
   node sdk/bin/nhos.mjs check-versions [--base origin/main]
-  node sdk/bin/nhos.mjs gen-contract [--firmware DIR] [--backend DIR] [--check]`;
+  node sdk/bin/nhos.mjs gen-contract [--firmware DIR] [--backend DIR] [--check]
+  node sdk/bin/nhos.mjs migrate [DIR ...]`;
 
 function main() {
   const [command, ...rest] = process.argv.slice(2);

@@ -17,7 +17,7 @@ import { describe, test } from "node:test";
 
 import { compileSource } from "../lib/index.mjs";
 import { VmSimulator } from "../lib/vmsim.mjs";
-import { APPS, ROOT, appsWith, rng } from "./helpers.mjs";
+import { APPS, ROOT, flowApps, rng } from "./helpers.mjs";
 
 const FIXTURES = join(ROOT, "sdk", "test", "fixtures", "apps-2.0.0");
 
@@ -104,9 +104,9 @@ function compare(before, after, seed, { steps = 500, slow = false } = {}) {
 }
 
 describe("3.0.0 apps match 2.0.0", () => {
-  for (const id of appsWith("app.ts")) {
+  for (const id of flowApps()) {
     test(`${id}`, () => {
-      const after = compileSource(readFileSync(join(APPS, id, "app.ts"), "utf8")).package;
+      const after = compileSource(readFileSync(join(APPS, id, "app.nhs"), "utf8")).package;
       const before = JSON.parse(readFileSync(join(FIXTURES, `${id}.nha`), "utf8"));
       assert.deepEqual(after.manifest.capabilities, before.manifest.capabilities, "capabilities");
       let events = 0;

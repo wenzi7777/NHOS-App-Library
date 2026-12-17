@@ -1,8 +1,8 @@
 // @ts-check
 /**
- * Compile an app.ts source into a .nha package carrying an NHVM/1 image.
+ * Compile an app.nhs source into a .nha package carrying an NHVM/1 image.
  *
- * The language is a subset of TypeScript: every app.ts is a valid TypeScript
+ * The language is a subset of TypeScript: every app.nhs is a valid TypeScript
  * file against sdk/types/nhos.d.ts, so an editor gives completion and type
  * errors for free, and this compiler only has to accept what the device can
  * run. What it accepts (docs/authoring.md):
@@ -134,9 +134,9 @@ function camelCase(name) {
 
 /** What editors complete and highlight. */
 export const LANGUAGE = Object.freeze({
-  name: "NHOS TypeScript",
-  extension: ".ts",
-  keywords: ["const", "let", "function", "if", "else", "while", "for", "break", "continue", "return", "new", "true", "false", "export", "as"],
+  name: "NH Source",
+  extension: ".nhs",
+  keywords: ["const", "let", "function", "if", "else", "while", "for", "break", "continue", "return", "new", "true", "false", "null", "export", "as"],
   events: Object.keys(HANDLER_EVENTS),
   globals: ["on", "emit", "event", "log", "clamp", "atan2deg", "battery", "linked", "uptime", "now", "frameSeq",
     "matrix", "imu", "mag", "led", "strip", "oled", "button", "budget", "store", "app", "device", "i2c", "uart", "Math", "Color"],
@@ -291,6 +291,48 @@ export function tokenize(source) {
 
 /** @typedef {{type: string, line: number, col: number, endCol: number, [key: string]: any}} Node */
 
+/** The exports that make a source a readout or a panel instead of a flow. */
+export const VIEW_KINDS = ["readout", "panel"];
+/** Manifest fields only the App Library's catalog reads; never in the package. */
+export const LIBRARY_KEYS = ["license", "listed", "homepage", "screenshots"];
+/** Manifest fields that may be a per-locale map; the package keeps the "en" text. */
+export const LOCALISED_KEYS = ["name", "summary"];
+
+/**
+ * A constant literal (object, array, string, number, boolean, null) as its
+ * JSON value: what a manifest or a readout/panel body is written as.
+ * @param {Node} node
+ * @param {(reason: string, at: Node) => Error} fail
+ * @returns {any}
+ */
+export function literalValue(node, fail) {
+  switch (node.type) {
+    case "Str":
+    case "Num":
+    case "Bool":
+      return node.value;
+    case "Null":
+      return null;
+    case "Unary":
+      if (node.op === "-" && node.arg?.type === "Num") return -node.arg.value;
+      break;
+    case "Array":
+      return node.items.map((/** @type {Node} */ item) => literalValue(item, fail));
+    case "Object": {
+      /** @type {Record<string, any>} */
+      const out = {};
+      for (const prop of node.props) {
+        if (Object.prototype.hasOwnProperty.call(out, prop.key)) throw fail(`'${prop.key}' is given twice`, prop.at);
+        out[prop.key] = literalValue(prop.value, fail);
+      }
+      return out;
+    }
+    default:
+      break;
+  }
+  throw fail("must be a constant: text, a number, true/false, null, [ ... ] or { ... }", node);
+}
+
 const RESERVED = new Set([
   "const", "let", "var", "function", "if", "else", "while", "for", "do", "break", "continue", "return", "new",
   "true", "false", "export", "import", "class", "switch", "case", "default", "try", "catch", "throw", "typeof",
@@ -376,10 +418,13 @@ class Parser {
       if (this.accept(";")) continue;
       if (this.is("import")) throw this.fail("imports are not needed: nhos.d.ts declares the whole API");
       if (this.accept("export")) {
-        if (!this.is("const")) throw this.fail("only `export const manifest = {...}` may be exported");
+        const only = "only `export const manifest = {...}` (and, for a readout or panel, `export const readout|panel = {...}`) may be exported";
+        if (!this.is("const")) throw this.fail(only);
         const decl = this.parseVarDecl();
-        if (decl.decls.length !== 1 || decl.decls[0].name !== "manifest") throw this.fail("only `export const manifest = {...}` may be exported", start);
-        body.push(this.node("Manifest", start, { value: decl.decls[0].init }));
+        const name = decl.decls.length === 1 ? decl.decls[0].name : "";
+        if (name === "manifest") body.push(this.node("Manifest", start, { value: decl.decls[0].init }));
+        else if (VIEW_KINDS.includes(name)) body.push(this.node("View", start, { kind: name, value: decl.decls[0].init }));
+        else throw this.fail(only, start);
         continue;
       }
       if (this.is("const") || this.is("let")) {
@@ -685,6 +730,7 @@ class Parser {
       return this.node("Str", token, { value: token.value });
     }
     if (this.arrowAhead()) return this.parseArrow();
+    if (this.accept("null")) return this.node("Null", token, {});
     if (this.accept("true")) return this.node("Bool", token, { value: true });
     if (this.accept("false")) return this.node("Bool", token, { value: false });
     if (this.accept("(")) {
@@ -908,6 +954,7 @@ class Compiler {
     const handlers = [];
     for (const item of this.program) {
       if (item.type === "Manifest") this.readManifest(item);
+      else if (item.type === "View") throw this.fail(`a ${item.kind} has no code to compile; build it with compileView()`, item);
       else if (item.type === "VarDecl") {
         for (const decl of item.decls) this.declareGlobal(item.kind, decl);
       } else if (item.type === "Function") this.declareFunction(item);
@@ -936,6 +983,17 @@ class Compiler {
     if (!value || value.type !== "Object") throw this.fail("manifest must be an object literal", item);
     for (const prop of value.props) {
       const v = prop.value;
+      // Catalog-only fields: the App Library reads them, the device never sees them.
+      if (LIBRARY_KEYS.includes(prop.key)) {
+        literalValue(v, (reason, at) => this.fail(`manifest.${prop.key}: ${reason}`, at));
+        continue;
+      }
+      if (LOCALISED_KEYS.includes(prop.key) && v.type === "Object") {
+        const en = v.props.find((/** @type {{key: string}} */ p) => p.key === "en");
+        if (!en || en.value.type !== "Str") throw this.fail(`manifest.${prop.key} needs an "en" text: the device shows that one`, v);
+        this.manifest[prop.key] = en.value.value;
+        continue;
+      }
       if (["capabilities", "min_os", "nodes"].includes(prop.key)) {
         throw this.fail(`manifest.${prop.key} is computed by the compiler; remove it`, v);
       }
@@ -2493,7 +2551,7 @@ function calleeName(callee) {
  */
 
 /**
- * Compile an app.ts source. Throws CompileError on the first error.
+ * Compile a flow app.nhs. Throws CompileError on the first error.
  * @param {string} source
  * @param {{cellCount?: number}} [options]
  * @returns {{package: Record<string, any>, report: CompileReport, debug: CompileDebug}}
@@ -2521,4 +2579,102 @@ export function compileSource(source, options = {}) {
     symbols,
   };
   return { package: pkg, report, debug: { lines } };
+}
+
+// --- one source file: app.nhs -------------------------------------------------
+
+/** @param {string} reason @param {Node} at */
+const literalFail = (reason, at) => new CompileError(reason, at.line, at.col, at.endCol);
+
+/**
+ * What a source is, from its exports alone: "readout" or "panel" when it
+ * exports one, else "flow". Tolerant of a half-typed source (an editor asks
+ * on every keystroke), so it reads the text rather than parsing it.
+ * @param {string} source
+ * @returns {"flow"|"readout"|"panel"}
+ */
+export function sourceKind(source) {
+  const match = /^[ \t]*export\s+const\s+(readout|panel)\b/m.exec(source);
+  return match ? /** @type {"readout"|"panel"} */ (match[1]) : "flow";
+}
+
+/**
+ * Parse an app.nhs down to its constant parts: the whole manifest (catalog
+ * fields included) and, for a readout or panel, its body.
+ * @param {string} source
+ * @returns {{kind: "flow"|"readout"|"panel", manifest: Record<string, any>, view: Record<string, any>|null}}
+ */
+export function readSource(source) {
+  const program = new Parser(tokenize(source)).parseProgram();
+  const manifestNode = program.find((item) => item.type === "Manifest");
+  if (!manifestNode) throw new CompileError("missing `export const manifest = { id: ..., ... }`");
+  const manifest = literalValue(manifestNode.value, (reason, at) => literalFail(`manifest: ${reason}`, at));
+  if (!manifest || typeof manifest !== "object" || Array.isArray(manifest)) throw literalFail("manifest must be an object literal", manifestNode);
+  const views = program.filter((item) => item.type === "View");
+  if (views.length === 0) return { kind: "flow", manifest, view: null };
+  if (views.length > 1) throw literalFail("a source is one readout or one panel, not both", views[1]);
+  const viewNode = views[0];
+  const other = program.find((item) => item.type !== "Manifest" && item.type !== "View");
+  if (other) throw literalFail(`a ${viewNode.kind} holds only its manifest and \`export const ${viewNode.kind} = {...}\`; it runs no code`, other);
+  const view = literalValue(viewNode.value, (reason, at) => literalFail(`${viewNode.kind}: ${reason}`, at));
+  if (!view || typeof view !== "object" || Array.isArray(view)) throw literalFail(`${viewNode.kind} must be an object literal`, viewNode);
+  return { kind: viewNode.kind, manifest, view };
+}
+
+/**
+ * The manifest as the device gets it: catalog-only fields dropped, a
+ * per-locale name or summary reduced to its "en" text.
+ * @param {Record<string, any>} manifest
+ */
+export function deviceManifest(manifest) {
+  /** @type {Record<string, any>} */
+  const out = {};
+  for (const [key, value] of Object.entries(manifest)) {
+    if (LIBRARY_KEYS.includes(key)) continue;
+    if (LOCALISED_KEYS.includes(key) && value && typeof value === "object") {
+      if (typeof value.en !== "string") throw new CompileError(`manifest.${key} needs an "en" text: the device shows that one`);
+      out[key] = value.en;
+    } else {
+      out[key] = value;
+    }
+  }
+  return out;
+}
+
+/**
+ * The catalog fields of a source's manifest: name and summary (a string or a
+ * per-locale map), license, listed, homepage, screenshots.
+ * @param {string} source
+ */
+export function libraryMetaOf(source) {
+  const { manifest } = readSource(source);
+  /** @type {Record<string, any>} */
+  const meta = {};
+  for (const key of [...LOCALISED_KEYS, ...LIBRARY_KEYS]) if (key in manifest) meta[key] = manifest[key];
+  return meta;
+}
+
+/**
+ * Build a readout or panel source into its package. There is nothing to
+ * compile: the package is the manifest and the body, as the device stores
+ * them. The package is not validated here (validatePackage does that).
+ * @param {string} source
+ */
+export function compileView(source) {
+  const { kind, manifest, view } = readSource(source);
+  if (kind === "flow") throw new CompileError("not a readout or a panel: export `readout` or `panel`, or add handlers to make a flow");
+  return { nhapp: 1, kind, manifest: deviceManifest(manifest), [kind]: view };
+}
+
+/**
+ * Build any app.nhs into its package: a flow is compiled, a readout or panel
+ * assembled. `report` and `debug` are null for a readout or panel.
+ * @param {string} source
+ * @param {{cellCount?: number}} [options]
+ */
+export function buildSource(source, options = {}) {
+  const kind = sourceKind(source);
+  if (kind !== "flow") return { kind, package: compileView(source), report: null, debug: null };
+  const { package: pkg, report, debug } = compileSource(source, options);
+  return { kind, package: pkg, report, debug };
 }

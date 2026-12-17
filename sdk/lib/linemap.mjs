@@ -1,12 +1,12 @@
 // @ts-check
 /**
  * The pc -> source line map: what `compileSource` returns as `debug.lines`,
- * which NH IDE and `nhos simulate` use to show a fault's pc as app.ts:line.
+ * which NH IDE and `nhos simulate` use to show a fault's pc as app.nhs:line.
  * Never inside the package: the .nha has an 8 KB limit and a published
  * version's bytes are fixed.
  *
  * Saved, a map is (makeLineMap; lineMapFor checks it belongs to the bytes):
- *   { "nhmap": 1, "app": "<id>", "version": "<x.y.z>", "source": "app.ts",
+ *   { "nhmap": 1, "app": "<id>", "version": "<x.y.z>", "source": "app.nhs",
  *     "sha256": "<hex of the .nha bytes it belongs to>",
  *     "lines": [[pc, line, col], ...] }
  *
@@ -59,7 +59,7 @@ export function lineMapFor(doc, sha256) {
 }
 
 /**
- * "app.ts:12:5" for a pc, or "pc 123" when the map does not cover it.
+ * "app.nhs:12:5" for a pc, or "pc 123" when the map does not cover it.
  * @param {string} source
  * @param {readonly (readonly [number, number, number])[]|null|undefined} lines
  * @param {number|null|undefined} pc
